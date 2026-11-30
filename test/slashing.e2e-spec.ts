@@ -117,7 +117,37 @@ describe('Slashing proposals (e2e)', () => {
       expect(res.body.decayFactor).toBeCloseTo(1, 3);
       expect(res.body.effectiveScore).toBeCloseTo(res.body.rawScore, 3);
       expect(res.body.halfLifeDays).toBe(30);
+      expect(res.body.rank).toBeGreaterThanOrEqual(1);
+      expect(res.body.rank).toBeLessThanOrEqual(res.body.population);
+      expect(res.body.percentile).toBeGreaterThanOrEqual(0);
+      expect(res.body.percentile).toBeLessThanOrEqual(100);
+      expect(res.headers['cache-control']).toBe('public, max-age=30');
+
+      // The history shows the lost dispute after the job it came from.
+      const history = await request(app.getHttpServer())
+        .get(`/reputation/${validatorId}/history`)
+        .query({ limit: 5 })
+        .expect(200);
+      expect(history.body[0]).toMatchObject({ entityId: validatorId, accurate: false, disputeLost: true });
+      expect(history.body.some((event: { disputeLost: boolean }) => !event.disputeLost)).toBe(true);
     }
+
+    const board = await request(app.getHttpServer())
+      .get('/reputation')
+      .query({ type: 'validator', limit: 100 })
+      .expect(200);
+    expect(board.body.items.length).toBeGreaterThanOrEqual(signers.length);
+    const scores = board.body.items.map((item: { effectiveScore: number }) => item.effectiveScore);
+    expect(scores).toEqual([...scores].sort((a, b) => b - a));
+
+    const distribution = await request(app.getHttpServer())
+      .get('/reputation/distribution')
+      .expect(200);
+    expect(distribution.body.count).toBe(board.body.total);
+    expect(distribution.body.p50).toBeGreaterThan(0);
+
+    await request(app.getHttpServer()).get('/reputation').query({ type: 'robot' }).expect(400);
+    await request(app.getHttpServer()).get(`/reputation/${randomUUID()}/history`).expect(404);
   });
 
   it('raises nothing when the verdict is upheld or the outcome is not stated', async () => {

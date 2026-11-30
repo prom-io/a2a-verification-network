@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { daysToMs } from './decay';
 import { EntityType, ReputationScore } from './entities/reputation-score.entity';
 import { ReputationService } from './reputation.service';
+import { ReputationEvent } from './entities/reputation-event.entity';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 const daysAgo = (days: number) => new Date(NOW.getTime() - daysToMs(days));
@@ -43,11 +44,20 @@ function build(seed: Partial<ReputationScore>[] = [], config: Record<string, unk
   const configService = {
     get: jest.fn((key: string, fallback?: unknown) => config[key] ?? fallback),
   };
+  const events: ReputationEvent[] = [];
+  const eventRepo = {
+    create: jest.fn((data: Partial<ReputationEvent>) => ({ ...data }) as ReputationEvent),
+    save: jest.fn(async (event: ReputationEvent) => {
+      events.push(event);
+      return event;
+    }),
+  };
   const service = new ReputationService(
     repo as unknown as Repository<ReputationScore>,
     configService as unknown as ConfigService,
+    eventRepo as unknown as Repository<ReputationEvent>,
   );
-  return { service, rows, repo };
+  return { service, rows, repo, events, eventRepo };
 }
 
 describe('ReputationService.effectiveScores', () => {
@@ -153,6 +163,40 @@ describe('ReputationService decay on read', () => {
     const { service } = build();
 
     await expect(service.findByEntityId('missing')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('ReputationService history', () => {
+  it('records every observation with the averages it left behind', async () => {
+    const { service, events } = build();
+
+    await service.recordObservation('v1', EntityType.VALIDATOR, { accurate: true }, NOW);
+    await service.recordObservation('v1', EntityType.VALIDATOR, { accurate: false }, NOW);
+    await service.recordObservation(
+      'v1',
+      EntityType.VALIDATOR,
+      { accurate: false, disputeLost: true },
+      NOW,
+    );
+
+    expect(events.map(({ accurate, disputeLost, accuracyAfter }) => [accurate, disputeLost, accuracyAfter])).toEqual([
+      [true, false, '1.0000'],
+      [false, false, '0.5000'],
+      [false, true, '0.3333'],
+    ]);
+    expect(events[0]).toMatchObject({ entityId: 'v1', entityType: EntityType.VALIDATOR, observedAt: NOW });
+    // 0.5 * 0.5 + 0.3 * 1 + 0.2 * (1 - 0) after the second observation.
+    expect(events[1].scoreAfter).toBe('0.7500');
+  });
+
+  it('keeps the score when the history cannot be written', async () => {
+    const { service, eventRepo, rows } = build();
+    eventRepo.save.mockRejectedValueOnce(new Error('disk full'));
+
+    await expect(
+      service.recordObservation('v1', EntityType.VALIDATOR, { accurate: true }, NOW),
+    ).resolves.toMatchObject({ entityId: 'v1', totalJobs: 1 });
+    expect(rows).toHaveLength(1);
   });
 });
 

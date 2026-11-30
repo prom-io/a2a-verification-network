@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { EntityType, ReputationScore } from './entities/reputation-score.entity';
+import { ReputationEvent } from './entities/reputation-event.entity';
 import {
   compositeScore,
   daysToMs,
@@ -39,6 +40,8 @@ export class ReputationService {
     @InjectRepository(ReputationScore)
     private readonly reputationRepo: Repository<ReputationScore>,
     private readonly configService: ConfigService,
+    @InjectRepository(ReputationEvent)
+    private readonly eventRepo: Repository<ReputationEvent>,
   ) {}
 
   async findByEntityId(entityId: string, now = new Date()): Promise<ReputationView> {
@@ -47,7 +50,7 @@ export class ReputationService {
       throw new NotFoundException(
         `Reputation for entity ${entityId} not found`,
       );
-    return this.view(score, now);
+    return this.toView(score, now);
   }
 
   /**
@@ -59,7 +62,7 @@ export class ReputationService {
     const ids = [...new Set(entityIds)];
     if (ids.length === 0) return new Map();
     const rows = await this.reputationRepo.findBy({ entityId: In(ids) });
-    return new Map(rows.map((row) => [row.entityId, this.view(row, now).effectiveScore]));
+    return new Map(rows.map((row) => [row.entityId, this.toView(row, now).effectiveScore]));
   }
 
   async upsert(data: Partial<ReputationScore>): Promise<ReputationScore> {
@@ -114,7 +117,35 @@ export class ReputationService {
     score.evidenceWeight = accuracy.weight.toFixed(6);
     score.lastActivityAt = now;
     if (!observation.disputeLost) score.totalJobs += 1;
-    return this.reputationRepo.save(score);
+    const saved = await this.reputationRepo.save(score);
+    await this.recordEvent(saved, observation, now);
+    return saved;
+  }
+
+  /** History is a record of the score, not a condition for it: a failed write is logged. */
+  private async recordEvent(
+    score: ReputationScore,
+    observation: ReputationObservation,
+    now: Date,
+  ): Promise<void> {
+    try {
+      await this.eventRepo.save(
+        this.eventRepo.create({
+          entityId: score.entityId,
+          entityType: score.entityType,
+          accurate: observation.accurate,
+          disputeLost: !!observation.disputeLost,
+          accuracyAfter: score.accuracy,
+          disputeLossRateAfter: score.disputeLossRate,
+          scoreAfter: this.toView(score, now).rawScore.toFixed(4),
+          observedAt: now,
+        }),
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Could not record reputation history for ${score.entityId}: ${(error as Error).message}`,
+      );
+    }
   }
 
   /**
@@ -147,7 +178,8 @@ export class ReputationService {
     return decayFactor(now.getTime() - new Date(reference).getTime(), daysToMs(this.halfLifeDays()));
   }
 
-  private view(score: ReputationScore, now: Date): ReputationView {
+  /** The stored score with its decayed reading as of `now`. */
+  toView(score: ReputationScore, now: Date): ReputationView {
     const rawScore = compositeScore({
       accuracy: Number(score.accuracy),
       uptime: Number(score.uptime),
