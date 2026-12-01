@@ -178,6 +178,24 @@ describe('Slashing proposals (e2e)', () => {
     const after = await validator(toApprove.validatorId);
     expect(BigInt(after.stake)).toBe(BigInt(before.stake) - BigInt(toApprove.amount));
 
+    // An instant verdict is signed by its whole committee: nobody was honest,
+    // so the slashed stake goes to the treasury.
+    expect(approved.body).toMatchObject({ rewardPool: '0', treasuryAmount: toApprove.amount });
+    expect(approved.body.executedAt).toBeTruthy();
+    const rewards = await request(app.getHttpServer())
+      .get(`/slashing/proposals/${toApprove.id}/rewards`)
+      .expect(200);
+    expect(rewards.body).toEqual([
+      expect.objectContaining({ recipient: 'treasury', amount: toApprove.amount, status: 'pending' }),
+    ]);
+    const txHash = ethers.id('distribute-rewards');
+    const paid = await mutate(app, csrf, 'patch', `/slashing/proposals/${toApprove.id}/rewards/paid`)
+      .send({ txHash })
+      .expect(200);
+    expect(paid.body[0]).toMatchObject({ status: 'paid', txHash });
+    await mutate(app, csrf, 'post', `/slashing/proposals/${toApprove.id}/distribute`).expect(409);
+    await mutate(app, csrf, 'post', `/slashing/proposals/${toReject.id}/distribute`).expect(409);
+
     const rejected = await mutate(app, csrf, 'patch', `/slashing/proposals/${toReject.id}/reject`)
       .send(operator)
       .expect(200);

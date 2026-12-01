@@ -6,8 +6,10 @@ import { ValidatorsService } from '../validators/validators.service';
 import { parseStake } from '../validators/staking-tiers';
 import { VerdictsService } from '../verdicts/verdicts.service';
 import { ReputationService } from '../reputation/reputation.service';
+import { SlashingRewardsService } from './slashing-rewards.service';
 import { DecideSlashingDto } from './dto/decide-slashing.dto';
 import { SlashingProposal, SlashingProposalStatus } from './entities/slashing-proposal.entity';
+import { Distribution } from './reward-distribution';
 
 const BPS_DENOMINATOR = 10_000n;
 
@@ -34,6 +36,7 @@ export class SlashingService {
     private readonly verdictsService: VerdictsService,
     private readonly configService: ConfigService,
     private readonly reputationService: ReputationService,
+    private readonly rewardsService: SlashingRewardsService,
   ) {}
 
   /**
@@ -118,25 +121,33 @@ export class SlashingService {
   }
 
   /**
-   * Applies the slash to the validator's recorded stake, which also moves it
-   * to the tier the reduced stake qualifies for. The amount is capped at what
-   * the validator still holds: stake may have shrunk since the proposal.
+   * Executes the slash: takes it from the validator's recorded stake (which
+   * also moves it to the tier the reduced stake qualifies for) and splits the
+   * slashed amount between the honest validators of the job and the treasury.
+   * The amount is capped at what the validator still holds: stake may have
+   * shrunk since the proposal.
    */
-  async approve(id: string, dto: DecideSlashingDto): Promise<SlashingProposal> {
+  async approve(id: string, dto: DecideSlashingDto, now = new Date()): Promise<SlashingProposal> {
     const proposal = await this.decide(id, SlashingProposalStatus.APPROVED, dto);
 
+    let distribution: Distribution;
     try {
       const validator = await this.validatorsService.findOne(proposal.validatorId);
       const stake = parseStake(validator.stake);
       const amount = parseStake(proposal.amount);
       const slashed = amount > stake ? stake : amount;
+      // Planned before the stake moves, so a failure here leaves nothing half done.
+      distribution = await this.rewardsService.plan(proposal, slashed);
       await this.validatorsService.updateStake(validator.id, (stake - slashed).toString());
 
       proposal.amount = slashed.toString();
+      proposal.executedAt = now;
+      proposal.rewardPool = (slashed - distribution.treasury).toString();
+      proposal.treasuryAmount = distribution.treasury.toString();
       this.logger.warn(
         `Validator ${validator.id} slashed by ${slashed} wei (proposal ${id}, by ${dto.decidedBy})`,
       );
-      return await this.proposalRepo.save(proposal);
+      await this.proposalRepo.save(proposal);
     } catch (error) {
       // The stake was not reduced, so the proposal must not read as executed.
       await this.proposalRepo.update(
@@ -145,6 +156,27 @@ export class SlashingService {
       );
       throw error;
     }
+
+    // The stake is gone at this point; a reward that cannot be recorded is
+    // logged and can be recorded again with distribute().
+    try {
+      await this.rewardsService.record(proposal, distribution);
+    } catch (error) {
+      this.logger.error(
+        `Slash ${id} executed but its rewards were not recorded: ${(error as Error).message}`,
+      );
+    }
+    return proposal;
+  }
+
+  /** Records the reward split of an executed slash whose shares are missing. */
+  async distribute(id: string) {
+    const proposal = await this.findOne(id);
+    if (!proposal.executedAt) {
+      throw new ConflictException(`Slashing proposal ${id} has not been executed`);
+    }
+    const distribution = await this.rewardsService.plan(proposal, parseStake(proposal.amount));
+    return this.rewardsService.record(proposal, distribution);
   }
 
   /**

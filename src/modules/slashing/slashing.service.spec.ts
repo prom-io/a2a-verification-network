@@ -6,6 +6,8 @@ import { VerdictsService } from '../verdicts/verdicts.service';
 import { ReputationService } from '../reputation/reputation.service';
 import { SlashingProposal, SlashingProposalStatus } from './entities/slashing-proposal.entity';
 import { SlashingService, slashAmount } from './slashing.service';
+import { SlashingRewardsService } from './slashing-rewards.service';
+import { Distribution } from './reward-distribution';
 
 const ETHER = 10n ** 18n;
 const V1 = '11111111-1111-4111-8111-111111111111';
@@ -69,6 +71,17 @@ function build(options: {
   };
 
   const reputation = { recordForValidators: jest.fn(async () => undefined) };
+  // Half of every slash to one honest validator, the rest to the treasury.
+  const rewards = {
+    plan: jest.fn(
+      async (_proposal: SlashingProposal, slashed: bigint): Promise<Distribution> => ({
+        pool: slashed / 2n,
+        rewards: [{ validatorId: 'honest-1', address: '0xhonest', amount: slashed / 2n }],
+        treasury: slashed - slashed / 2n,
+      }),
+    ),
+    record: jest.fn(async () => []),
+  };
 
   const service = new SlashingService(
     repo as unknown as Repository<SlashingProposal>,
@@ -76,8 +89,9 @@ function build(options: {
     verdicts as unknown as VerdictsService,
     config as unknown as ConfigService,
     reputation as unknown as ReputationService,
+    rewards as unknown as SlashingRewardsService,
   );
-  return { service, rows, stakes, validators, repo, reputation };
+  return { service, rows, stakes, validators, repo, reputation, rewards };
 }
 
 const context = { disputeId: 'dispute-1', sessionId: 'session-1', reason: 'verdict overturned' };
@@ -210,6 +224,60 @@ describe('SlashingService decisions', () => {
       amount: ETHER.toString(),
     });
     expect(approved.decidedAt).toBeInstanceOf(Date);
+  });
+
+  it('executes the slash and records its split between honest validators and treasury', async () => {
+    const { service, rewards, validators } = build();
+    const [first] = await service.proposeForOverturnedVerdict(context);
+    const now = new Date('2026-07-01T00:00:00.000Z');
+
+    const approved = await service.approve(first.id, operator, now);
+
+    expect(approved).toMatchObject({
+      executedAt: now,
+      rewardPool: (ETHER / 2n).toString(),
+      treasuryAmount: (ETHER / 2n).toString(),
+    });
+    expect(rewards.plan).toHaveBeenCalledWith(expect.objectContaining({ id: first.id }), ETHER);
+    expect(rewards.plan.mock.invocationCallOrder[0]).toBeLessThan(
+      validators.updateStake.mock.invocationCallOrder[0],
+    );
+    expect(rewards.record).toHaveBeenCalledWith(
+      expect.objectContaining({ id: first.id }),
+      expect.objectContaining({ pool: ETHER / 2n }),
+    );
+  });
+
+  it('leaves the stake alone when the split cannot be planned', async () => {
+    const { service, rewards, stakes, rows } = build();
+    const [first] = await service.proposeForOverturnedVerdict(context);
+    rewards.plan.mockRejectedValueOnce(new Error('job lookup failed'));
+
+    await expect(service.approve(first.id, operator)).rejects.toThrow('job lookup failed');
+
+    expect(stakes[V1]).toBe(10n * ETHER);
+    expect(rows[0].status).toBe(SlashingProposalStatus.PROPOSED);
+  });
+
+  it('keeps an executed slash when its rewards cannot be recorded, and records them later', async () => {
+    const { service, rewards, stakes } = build();
+    const [first] = await service.proposeForOverturnedVerdict(context);
+    rewards.record.mockRejectedValueOnce(new Error('database unavailable'));
+
+    const approved = await service.approve(first.id, operator);
+    expect(approved.status).toBe(SlashingProposalStatus.APPROVED);
+    expect(stakes[V1]).toBe(9n * ETHER);
+
+    await service.distribute(first.id);
+    expect(rewards.record).toHaveBeenCalledTimes(2);
+    expect(rewards.plan).toHaveBeenLastCalledWith(expect.objectContaining({ id: first.id }), ETHER);
+  });
+
+  it('refuses to distribute a slash that was not executed', async () => {
+    const { service } = build();
+    const [first] = await service.proposeForOverturnedVerdict(context);
+
+    await expect(service.distribute(first.id)).rejects.toThrow('has not been executed');
   });
 
   it('never slashes more than the validator still holds', async () => {

@@ -62,4 +62,16 @@ export class SlashingProposal {
 
   @Column({ type: 'text', nullable: true })
   decisionNote!: string | null;
+
+  /** When the stake was actually taken; null until the approval has gone through. */
+  @Column({ type: 'timestamp', nullable: true })
+  executedAt!: Date | null;
+
+  /** Part of the slashed amount paid to the honest validators of the job, in wei. */
+  @Column({ type: 'numeric', precision: 78, scale: 0, nullable: true })
+  rewardPool!: string | null;
+
+  /** Part of the slashed amount that goes to the treasury, in wei. */
+  @Column({ type: 'numeric', precision: 78, scale: 0, nullable: true })
+  treasuryAmount!: string | null;
 }
