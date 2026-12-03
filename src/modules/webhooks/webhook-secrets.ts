@@ -38,6 +38,38 @@ export function activeSigningSecrets(settings: SigningSecretSettings, now: Date 
 }
 
 /**
+ * Problems with the payment rail callback settings. Without a URL the
+ * callbacks are off and nothing is required; with one, a secret is, and in
+ * production it has to be a real one.
+ */
+export function paymentRailProblems(settings: {
+  url?: string;
+  secret?: string;
+  nodeEnv?: string;
+}): string[] {
+  const url = settings.url?.trim();
+  if (!url) return [];
+  const problems: string[] = [];
+  try {
+    const protocol = new URL(url).protocol;
+    if (protocol !== 'http:' && protocol !== 'https:') {
+      problems.push(`PAYMENT_RAIL_CALLBACK_URL must be http(s), got ${protocol}`);
+    }
+  } catch {
+    problems.push('PAYMENT_RAIL_CALLBACK_URL is not a valid URL');
+  }
+  const secret = settings.secret?.trim() ?? '';
+  if (!secret) {
+    problems.push('PAYMENT_RAIL_CALLBACK_SECRET is required when PAYMENT_RAIL_CALLBACK_URL is set');
+  } else if (settings.nodeEnv === 'production' && secret.length < MIN_PRODUCTION_SECRET_LENGTH) {
+    problems.push(
+      `PAYMENT_RAIL_CALLBACK_SECRET must be at least ${MIN_PRODUCTION_SECRET_LENGTH} characters in production`,
+    );
+  }
+  return problems;
+}
+
+/**
  * Problems with the signing configuration, empty when it is usable. Outside
  * production only the format of the rotation deadline is checked; in
  * production a missing, default or short secret is refused, because every

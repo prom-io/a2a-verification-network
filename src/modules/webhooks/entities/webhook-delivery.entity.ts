@@ -3,6 +3,18 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 
 export enum WebhookEvent {
   VERDICT_PUBLISHED = 'verdict.published',
   JOB_FAILED = 'job.failed',
+  /** To the payment rail: a dispute about a paid session was resolved. */
+  DISPUTE_RESOLVED = 'dispute.resolved',
+  /** To the payment rail: an appeal changed (or confirmed) a resolution. */
+  APPEAL_DECIDED = 'dispute.appeal_decided',
+}
+
+/** Who a delivery is for; decides the URL source, the signing secret and the target rules. */
+export enum WebhookChannel {
+  /** The callbackUrl a job submitter left on the job. */
+  SUBMITTER = 'submitter',
+  /** The payment rail service, at the operator-configured PAYMENT_RAIL_CALLBACK_URL. */
+  PAYMENT_RAIL = 'payment_rail',
 }
 
 export enum WebhookDeliveryStatus {
@@ -30,8 +42,12 @@ export class WebhookDelivery {
   @Column({ type: 'varchar' })
   jobId!: string;
 
+  @Index('IDX_webhook_deliveries_sessionId')
   @Column({ type: 'varchar' })
   sessionId!: string;
+
+  @Column({ type: 'varchar', length: 16, default: WebhookChannel.SUBMITTER })
+  channel!: WebhookChannel;
 
   @Column({ type: 'varchar', length: 1024 })
   url!: string;

@@ -13,6 +13,7 @@ import { ValidatorsService } from '../validators/validators.service';
 import { VerdictsService } from '../verdicts/verdicts.service';
 import { AppealDecision, AppealVoteChoice, appealVoteMessage } from './appeal-quorum';
 import { DisputeAppealsService } from './dispute-appeals.service';
+import { DisputeCallbacksService } from './dispute-callbacks.service';
 import { AppealStatus, DisputeAppeal, DisputeAppealVote } from './entities/dispute-appeal.entity';
 import { Dispute, DisputeOutcome, DisputeStatus } from './entities/dispute.entity';
 
@@ -99,6 +100,7 @@ function build(options: {
   const config = {
     get: jest.fn((key: string, fallback?: unknown) => options.config?.[key] ?? fallback),
   };
+  const callbacks = { appealDecided: jest.fn(async () => null) };
 
   const service = new DisputeAppealsService(
     appeals.repo as unknown as Repository<DisputeAppeal>,
@@ -108,6 +110,7 @@ function build(options: {
     verdicts as unknown as VerdictsService,
     slashing as unknown as SlashingService,
     config as unknown as ConfigService,
+    callbacks as unknown as DisputeCallbacksService,
   );
 
   const open = (now = hoursAfter(1)) =>
@@ -121,7 +124,19 @@ function build(options: {
 
   const panelists = () => independents.filter((m) => appeals.rows[0].panel.includes(m.id));
 
-  return { service, dispute, signers, independents, slashing, appeals, votes, open, cast, panelists };
+  return {
+    service,
+    dispute,
+    signers,
+    independents,
+    slashing,
+    callbacks,
+    appeals,
+    votes,
+    open,
+    cast,
+    panelists,
+  };
 }
 
 describe('DisputeAppealsService.open', () => {
@@ -224,6 +239,29 @@ describe('DisputeAppealsService voting', () => {
       'Verdict reinstated on appeal',
     );
     expect(slashing.proposeForOverturnedVerdict).not.toHaveBeenCalled();
+  });
+
+  it('tells the payment rail how the appeal ended, reversed or not', async () => {
+    const reversed = build();
+    await reversed.open();
+    for (const member of reversed.panelists().slice(0, 5)) {
+      await reversed.cast(member, AppealVoteChoice.OVERTURN);
+    }
+    expect(reversed.callbacks.appealDecided).toHaveBeenCalledTimes(1);
+    expect(reversed.callbacks.appealDecided).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'dispute-1', outcome: DisputeOutcome.UPHELD }),
+      expect.objectContaining({ decision: AppealDecision.REVERSED }),
+    );
+
+    const upheld = build();
+    await upheld.open();
+    for (const member of upheld.panelists().slice(0, 3)) {
+      await upheld.cast(member, AppealVoteChoice.UPHOLD);
+    }
+    expect(upheld.callbacks.appealDecided).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: DisputeOutcome.OVERTURNED }),
+      expect.objectContaining({ decision: AppealDecision.UPHELD }),
+    );
   });
 
   it('raises slashing proposals when an upheld verdict falls on appeal', async () => {

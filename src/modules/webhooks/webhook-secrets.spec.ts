@@ -1,6 +1,7 @@
 import {
   DEV_WEBHOOK_SECRET,
   activeSigningSecrets,
+  paymentRailProblems,
   signingSecretProblems,
 } from './webhook-secrets';
 
@@ -33,6 +34,35 @@ describe('activeSigningSecrets', () => {
     expect(
       activeSigningSecrets({ current: STRONG, previous: OLD, previousUntil: 'next week' }, NOW),
     ).toEqual([STRONG, OLD]);
+  });
+});
+
+describe('paymentRailProblems', () => {
+  it('requires nothing while the callbacks are off', () => {
+    expect(paymentRailProblems({ nodeEnv: 'production' })).toEqual([]);
+    expect(paymentRailProblems({ url: '  ', nodeEnv: 'production' })).toEqual([]);
+  });
+
+  it('requires a secret once a URL is set, a strong one in production', () => {
+    const url = 'http://payment-rail:3001/verification/callbacks';
+
+    expect(paymentRailProblems({ url })).toEqual([
+      'PAYMENT_RAIL_CALLBACK_SECRET is required when PAYMENT_RAIL_CALLBACK_URL is set',
+    ]);
+    expect(paymentRailProblems({ url, secret: 'short', nodeEnv: 'development' })).toEqual([]);
+    expect(paymentRailProblems({ url, secret: 'short', nodeEnv: 'production' })).toEqual([
+      'PAYMENT_RAIL_CALLBACK_SECRET must be at least 32 characters in production',
+    ]);
+    expect(paymentRailProblems({ url, secret: STRONG, nodeEnv: 'production' })).toEqual([]);
+  });
+
+  it('refuses a URL that is not http(s)', () => {
+    expect(paymentRailProblems({ url: 'ftp://rail/cb', secret: STRONG })).toEqual([
+      'PAYMENT_RAIL_CALLBACK_URL must be http(s), got ftp:',
+    ]);
+    expect(paymentRailProblems({ url: 'rail', secret: STRONG })).toEqual([
+      'PAYMENT_RAIL_CALLBACK_URL is not a valid URL',
+    ]);
   });
 });
 

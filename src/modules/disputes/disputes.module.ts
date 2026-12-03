@@ -12,6 +12,8 @@ import { DisputeAppealsService } from './dispute-appeals.service';
 import { ValidatorsModule } from '../validators/validators.module';
 import { VerdictsModule } from '../verdicts/verdicts.module';
 import { SlashingModule } from '../slashing/slashing.module';
+import { WebhooksModule } from '../webhooks/webhooks.module';
+import { DisputeCallbacksService } from './dispute-callbacks.service';
 
 @Module({
   imports: [
@@ -19,9 +21,15 @@ import { SlashingModule } from '../slashing/slashing.module';
     SlashingModule,
     ValidatorsModule,
     VerdictsModule,
+    WebhooksModule,
   ],
   controllers: [DisputesController, DisputeEvidenceController, DisputeAppealsController],
-  providers: [DisputesService, DisputeEvidenceService, DisputeAppealsService],
+  providers: [
+    DisputesService,
+    DisputeEvidenceService,
+    DisputeAppealsService,
+    DisputeCallbacksService,
+  ],
   exports: [DisputesService, DisputeEvidenceService, DisputeAppealsService],
 })
 export class DisputesModule {}

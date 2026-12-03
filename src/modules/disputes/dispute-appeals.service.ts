@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SlashingService } from '../slashing/slashing.service';
+import { DisputeCallbacksService } from './dispute-callbacks.service';
 import { selectWeighted } from '../validators/staking-tiers';
 import { ValidatorsService } from '../validators/validators.service';
 import { VerdictsService } from '../verdicts/verdicts.service';
@@ -59,6 +60,7 @@ export class DisputeAppealsService {
     private readonly verdictsService: VerdictsService,
     private readonly slashingService: SlashingService,
     private readonly configService: ConfigService,
+    private readonly callbacks: DisputeCallbacksService,
   ) {}
 
   async open(disputeId: string, dto: OpenAppealDto, now = new Date()): Promise<AppealView> {
@@ -195,6 +197,9 @@ export class DisputeAppealsService {
     }
     await this.disputeRepo.save(dispute);
     this.logger.log(`Appeal of dispute ${dispute.id} decided: ${decision}`);
+    // Sent for an upheld resolution too: the rail may be holding funds until
+    // the appeal window has played out.
+    await this.callbacks.appealDecided(dispute, appeal);
 
     if (decision !== AppealDecision.REVERSED) return;
     if (dispute.outcome === DisputeOutcome.OVERTURNED) {

@@ -70,6 +70,28 @@ back on the schedule with a fresh set of attempts; `target_refused` deliveries
 are never replayed. `POST /webhooks/deliveries/:id/redeliver` sends a single
 delivery at once.
 
+## Payment rail callbacks
+
+With `PAYMENT_RAIL_CALLBACK_URL` set, the payment rail is told how disputes
+about its sessions end, so it can settle or claw back escrow without polling.
+They are ordinary deliveries (same headers, retries and dead-letter queue),
+with three differences: the URL comes from the operator, not from a job, so
+internal addresses are allowed; they are signed with
+`PAYMENT_RAIL_CALLBACK_SECRET` (rotated with `..._PREVIOUS`); and they are
+listed per dispute under `GET /disputes/:id/callbacks`.
+
+| Event | Sent when |
+| --- | --- |
+| `dispute.resolved` | a dispute is resolved |
+| `dispute.appeal_decided` | the appeal of a resolution is decided, whichever way |
+
+The body carries `disputeId`, `outcome` (`upheld`, `overturned` or `null`),
+`settlement`, `resolution`, `resolvedAt`, the `verdict` as it was published
+(`id`, `outcome`, `payableAmount`, `metaHash`) and, for appeals, `appealId`,
+`appealDecision` and `originalOutcome`. `settlement` is what follows for the
+escrow: `apply_verdict` (the verdict stands), `reverse_verdict` (it does not;
+do not settle on it) or `none` (the resolution says nothing about it).
+
 ## Rotating the secret
 
 1. Set `WEBHOOK_SIGNING_SECRET_PREVIOUS` to the current secret and

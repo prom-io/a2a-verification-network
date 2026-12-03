@@ -23,6 +23,13 @@ export class DisputesController {
     return this.disputesService.findOne(id);
   }
 
+  @Get(':id/callbacks')
+  @ApiOperation({ summary: 'Callbacks sent to the payment rail about this dispute' })
+  @ApiResponse({ status: 404, description: 'Dispute not found' })
+  callbacks(@Param('id') id: string) {
+    return this.disputesService.callbacksFor(id);
+  }
+
   @Patch(':id/resolve')
   @ApiOperation({ summary: 'Resolve an open dispute' })
   @ApiResponse({ status: 200, description: 'Dispute resolved' })

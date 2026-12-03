@@ -219,6 +219,68 @@ describe('WebhooksService signing', () => {
   });
 });
 
+describe('WebhooksService payment rail callbacks', () => {
+  const RAIL = 'http://payment-rail:3001/verification/callbacks';
+  const RAIL_SECRET = 'rail-secret-0123456789abcdef0123456789';
+
+  it('does nothing while no payment rail URL is configured', async () => {
+    const { service, rows } = build();
+
+    expect(
+      await service.notifyPaymentRail(WebhookEvent.DISPUTE_RESOLVED, { sessionId: 's', jobId: 'j' }, {}),
+    ).toBeNull();
+    expect(rows).toHaveLength(0);
+  });
+
+  it('sends to the internal rail URL, signed with the rail secret only', async () => {
+    const { service, http, rows } = build({
+      PAYMENT_RAIL_CALLBACK_URL: RAIL,
+      PAYMENT_RAIL_CALLBACK_SECRET: RAIL_SECRET,
+    });
+
+    await service.notifyPaymentRail(
+      WebhookEvent.DISPUTE_RESOLVED,
+      { sessionId: 'session-1', jobId: null },
+      { disputeId: 'dispute-1', settlement: 'reverse_verdict' },
+    );
+    await settle();
+
+    expect(rows[0]).toMatchObject({
+      channel: 'payment_rail',
+      url: RAIL,
+      jobId: '',
+      status: WebhookDeliveryStatus.DELIVERED,
+    });
+    const [url, body, headers] = http.post.mock.calls[0];
+    expect(url).toBe(RAIL);
+    expect(JSON.parse(body)).toMatchObject({
+      event: 'dispute.resolved',
+      sessionId: 'session-1',
+      disputeId: 'dispute-1',
+      settlement: 'reverse_verdict',
+    });
+    expect(verifySignature(RAIL_SECRET, headers['x-prom-signature'], body)).toBe(true);
+    expect(verifySignature(SECRET, headers['x-prom-signature'], body)).toBe(false);
+  });
+
+  it('lists the deliveries of a session by channel', async () => {
+    const { service, repo } = build();
+
+    await service.listForSession('session-1', 'payment_rail' as never);
+
+    expect(repo.find).toHaveBeenCalledWith({
+      where: { sessionId: 'session-1', channel: 'payment_rail' },
+      order: { createdAt: 'ASC' },
+    });
+  });
+
+  it('refuses to start with a rail URL but no secret', () => {
+    const { service } = build({ PAYMENT_RAIL_CALLBACK_URL: RAIL, WEBHOOK_RETRY_POLL_MS: '0' });
+
+    expect(() => service.onModuleInit()).toThrow('PAYMENT_RAIL_CALLBACK_SECRET is required');
+  });
+});
+
 describe('WebhooksService retries', () => {
   const pendingDelivery = (overrides: Partial<WebhookDelivery> = {}) =>
     ({

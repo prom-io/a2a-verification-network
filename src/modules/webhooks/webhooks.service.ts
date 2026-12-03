@@ -12,6 +12,7 @@ import { In, LessThanOrEqual, Repository } from 'typeorm';
 import { VerificationJob } from '../jobs/entities/verification-job.entity';
 import { Verdict } from '../verdicts/entities/verdict.entity';
 import {
+  WebhookChannel,
   WebhookDelivery,
   WebhookDeliveryStatus,
   WebhookEvent,
@@ -27,7 +28,12 @@ import {
   decideRetry,
   parseRetryAfter,
 } from './webhook-retry';
-import { SigningSecretSettings, activeSigningSecrets, signingSecretProblems } from './webhook-secrets';
+import {
+  SigningSecretSettings,
+  activeSigningSecrets,
+  paymentRailProblems,
+  signingSecretProblems,
+} from './webhook-secrets';
 
 type NotifiableJob = Pick<VerificationJob, 'id' | 'sessionId' | 'callbackUrl'>;
 
@@ -57,7 +63,14 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     // Refuse to start rather than send deliveries anyone could forge.
-    const problems = signingSecretProblems(this.secretSettings());
+    const problems = [
+      ...signingSecretProblems(this.secretSettings()),
+      ...paymentRailProblems({
+        url: this.configService.get<string>('PAYMENT_RAIL_CALLBACK_URL'),
+        secret: this.configService.get<string>('PAYMENT_RAIL_CALLBACK_SECRET'),
+        nodeEnv: this.configService.get<string>('NODE_ENV'),
+      }),
+    ];
     if (problems.length > 0) {
       throw new Error(`Webhook signing is misconfigured: ${problems.join('; ')}`);
     }
@@ -98,6 +111,34 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
   /** Queues `job.failed` when a job ends without a verdict. */
   async notifyJobFailed(job: NotifiableJob, reason: string): Promise<WebhookDelivery | null> {
     return this.enqueue(job, WebhookEvent.JOB_FAILED, { reason });
+  }
+
+  /**
+   * Queues a callback to the payment rail, if one is configured. The rail
+   * learns about dispute outcomes from these, so they are durable and retried
+   * like every other delivery, but signed with the rail's own secret.
+   */
+  async notifyPaymentRail(
+    event: WebhookEvent,
+    ref: { sessionId: string; jobId: string | null },
+    data: Record<string, unknown>,
+  ): Promise<WebhookDelivery | null> {
+    const url = this.configService.get<string>('PAYMENT_RAIL_CALLBACK_URL')?.trim();
+    if (!url) return null;
+    return this.enqueue(
+      { id: ref.jobId ?? '', sessionId: ref.sessionId, callbackUrl: url },
+      event,
+      data,
+      WebhookChannel.PAYMENT_RAIL,
+    );
+  }
+
+  /** Deliveries about a session, optionally of one channel, oldest first. */
+  async listForSession(sessionId: string, channel?: WebhookChannel): Promise<WebhookDelivery[]> {
+    return this.deliveryRepo.find({
+      where: { sessionId, ...(channel ? { channel } : {}) },
+      order: { createdAt: 'ASC' },
+    });
   }
 
   async listForJob(jobId: string): Promise<WebhookDelivery[]> {
@@ -190,10 +231,12 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
   async attempt(delivery: WebhookDelivery, now = new Date(), manual = false): Promise<WebhookDelivery> {
     delivery.attempts += 1;
 
-    const refusal = forbiddenTargetReason(
-      delivery.url,
-      String(this.configService.get('WEBHOOK_ALLOW_PRIVATE_TARGETS', 'false')) === 'true',
-    );
+    // The payment rail's URL comes from the operator and usually points into
+    // the service network, so only submitter URLs are held to public targets.
+    const allowPrivate =
+      delivery.channel === WebhookChannel.PAYMENT_RAIL ||
+      String(this.configService.get('WEBHOOK_ALLOW_PRIVATE_TARGETS', 'false')) === 'true';
+    const refusal = forbiddenTargetReason(delivery.url, allowPrivate);
     if (refusal) {
       // Retrying cannot make a refused target acceptable.
       delivery.lastError = `target refused: ${refusal}`;
@@ -207,7 +250,7 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
     // receiver can use it as an idempotency key that cannot be swapped out.
     const body = JSON.stringify({ ...delivery.payload, deliveryId: delivery.id });
     const headers = buildSignedHeaders({
-      secrets: activeSigningSecrets(this.secretSettings(), now),
+      secrets: this.secretsFor(delivery.channel, now),
       deliveryId: delivery.id,
       event: delivery.event,
       attempt: delivery.attempts,
@@ -296,6 +339,19 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private secretsFor(channel: WebhookChannel | undefined, now: Date): string[] {
+    if (channel === WebhookChannel.PAYMENT_RAIL) {
+      return activeSigningSecrets(
+        {
+          current: this.configService.get<string>('PAYMENT_RAIL_CALLBACK_SECRET'),
+          previous: this.configService.get<string>('PAYMENT_RAIL_CALLBACK_SECRET_PREVIOUS'),
+        },
+        now,
+      );
+    }
+    return activeSigningSecrets(this.secretSettings(), now);
+  }
+
   private secretSettings(): SigningSecretSettings {
     return {
       current: this.configService.get<string>('WEBHOOK_SIGNING_SECRET'),
@@ -309,6 +365,7 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
     job: NotifiableJob,
     event: WebhookEvent,
     data: Record<string, unknown>,
+    channel = WebhookChannel.SUBMITTER,
   ): Promise<WebhookDelivery | null> {
     if (!job.callbackUrl) return null;
 
@@ -317,6 +374,7 @@ export class WebhooksService implements OnModuleInit, OnModuleDestroy {
         jobId: job.id,
         sessionId: job.sessionId,
         url: job.callbackUrl,
+        channel,
         event,
         payload: {
           event,

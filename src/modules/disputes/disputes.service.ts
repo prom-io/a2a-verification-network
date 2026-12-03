@@ -5,6 +5,9 @@ import { Dispute, DisputeOutcome, DisputeStatus } from './entities/dispute.entit
 import { OpenDisputeDto } from './dto/open-dispute.dto';
 import { ResolveDisputeDto } from './dto/resolve-dispute.dto';
 import { SlashingService } from '../slashing/slashing.service';
+import { WebhooksService } from '../webhooks/webhooks.service';
+import { WebhookChannel, WebhookDelivery } from '../webhooks/entities/webhook-delivery.entity';
+import { DisputeCallbacksService } from './dispute-callbacks.service';
 
 @Injectable()
 export class DisputesService {
@@ -12,6 +15,8 @@ export class DisputesService {
     @InjectRepository(Dispute)
     private readonly disputeRepo: Repository<Dispute>,
     private readonly slashingService: SlashingService,
+    private readonly callbacks: DisputeCallbacksService,
+    private readonly webhooksService: WebhooksService,
   ) {}
 
   async open(dto: OpenDisputeDto): Promise<Dispute> {
@@ -54,6 +59,17 @@ export class DisputesService {
         reason: `Verdict overturned in dispute ${saved.id}: ${dto.resolution}`,
       });
     }
+    await this.callbacks.resolved(saved);
     return saved;
+  }
+
+  /** Callbacks sent to the payment rail about the session of a dispute. */
+  async callbacksFor(id: string): Promise<WebhookDelivery[]> {
+    const dispute = await this.findOne(id);
+    const deliveries = await this.webhooksService.listForSession(
+      dispute.sessionId,
+      WebhookChannel.PAYMENT_RAIL,
+    );
+    return deliveries.filter((delivery) => delivery.payload?.disputeId === dispute.id);
   }
 }
