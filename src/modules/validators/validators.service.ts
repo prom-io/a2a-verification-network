@@ -74,6 +74,10 @@ export class ValidatorsService {
     return this.validatorRepo.findBy({ id: In(valid) });
   }
 
+  /**
+   * Marks the validator as gone. Its stake is not touched here; exits through
+   * the API go through UnbondingService, which queues the stake first.
+   */
   async exit(id: string): Promise<Validator> {
     const validator = await this.findOne(id);
     validator.isActive = false;

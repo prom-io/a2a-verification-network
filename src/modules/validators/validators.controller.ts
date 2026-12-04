@@ -1,10 +1,12 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, HttpCode } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, HttpCode, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { ValidatorsService } from './validators.service';
 import { RegisterValidatorDto } from './dto/register-validator.dto';
 import { UpdateStakeDto } from './dto/update-stake.dto';
 import { HeartbeatDto } from './dto/heartbeat.dto';
 import { ValidatorAvailabilityService } from './validator-availability.service';
+import { UnbondingService } from './unbonding.service';
+import { RequestWithdrawalDto } from './dto/request-withdrawal.dto';
 
 @ApiTags('validators')
 @Controller('validators')
@@ -12,6 +14,7 @@ export class ValidatorsController {
   constructor(
     private readonly validatorsService: ValidatorsService,
     private readonly availabilityService: ValidatorAvailabilityService,
+    private readonly unbondingService: UnbondingService,
   ) {}
 
   @Post()
@@ -38,6 +41,13 @@ export class ValidatorsController {
   @ApiOperation({ summary: 'Eligible validator set used for committee draws in the current epoch' })
   eligibleSet() {
     return this.validatorsService.eligibleSet();
+  }
+
+  @Post('withdrawals/release')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Release every stake withdrawal whose unbonding period is over' })
+  async release() {
+    return { released: await this.unbondingService.releaseDue() };
   }
 
   @Get(':id')
@@ -80,10 +90,35 @@ export class ValidatorsController {
     return this.validatorsService.updateStake(id, dto.stake);
   }
 
+  @Get(':id/withdrawals')
+  @ApiOperation({ summary: 'Bonded, unbonding and released stake with the withdrawal queue' })
+  @ApiResponse({ status: 404, description: 'Validator not found' })
+  withdrawals(@Param('id', ParseUUIDPipe) id: string) {
+    return this.unbondingService.position(id);
+  }
+
+  @Post(':id/withdrawals')
+  @ApiOperation({ summary: 'Withdraw bonded stake through the unbonding period' })
+  @ApiResponse({ status: 201, description: 'Withdrawal queued' })
+  @ApiResponse({ status: 409, description: 'More than bonded, or would leave less than the minimum' })
+  requestWithdrawal(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RequestWithdrawalDto) {
+    return this.unbondingService.requestWithdrawal(id, dto.amount);
+  }
+
+  @Delete(':id/withdrawals/:withdrawalId')
+  @ApiOperation({ summary: 'Cancel an unbonding withdrawal and bond the stake again' })
+  @ApiResponse({ status: 409, description: 'Already released or cancelled, or the validator exited' })
+  cancelWithdrawal(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('withdrawalId', ParseUUIDPipe) withdrawalId: string,
+  ) {
+    return this.unbondingService.cancel(id, withdrawalId);
+  }
+
   @Delete(':id')
-  @ApiOperation({ summary: 'Deregister a validator (exit)' })
+  @ApiOperation({ summary: 'Deregister a validator (exit); its stake starts unbonding' })
   @ApiResponse({ status: 200, description: 'Validator deregistered' })
   exit(@Param('id') id: string) {
-    return this.validatorsService.exit(id);
+    return this.unbondingService.exit(id);
   }
 }

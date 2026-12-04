@@ -8,6 +8,7 @@ import { SlashingProposal, SlashingProposalStatus } from './entities/slashing-pr
 import { SlashingService, slashAmount } from './slashing.service';
 import { SlashingRewardsService } from './slashing-rewards.service';
 import { Distribution } from './reward-distribution';
+import { UnbondingService } from '../validators/unbonding.service';
 
 const ETHER = 10n ** 18n;
 const V1 = '11111111-1111-4111-8111-111111111111';
@@ -82,6 +83,8 @@ function build(options: {
     ),
     record: jest.fn(async () => []),
   };
+  // Nothing unbonding unless a test puts something there.
+  const unbonding = { slashUnbonding: jest.fn(async (_id: string, _amount: bigint) => 0n) };
 
   const service = new SlashingService(
     repo as unknown as Repository<SlashingProposal>,
@@ -90,8 +93,9 @@ function build(options: {
     config as unknown as ConfigService,
     reputation as unknown as ReputationService,
     rewards as unknown as SlashingRewardsService,
+    unbonding as unknown as UnbondingService,
   );
-  return { service, rows, stakes, validators, repo, reputation, rewards };
+  return { service, rows, stakes, validators, repo, reputation, rewards, unbonding };
 }
 
 const context = { disputeId: 'dispute-1', sessionId: 'session-1', reason: 'verdict overturned' };
@@ -278,6 +282,33 @@ describe('SlashingService decisions', () => {
     const [first] = await service.proposeForOverturnedVerdict(context);
 
     await expect(service.distribute(first.id)).rejects.toThrow('has not been executed');
+  });
+
+  it('takes what the bonded stake cannot cover from the unbonding queue', async () => {
+    const { service, stakes, unbonding, rewards } = build();
+    const [first] = await service.proposeForOverturnedVerdict(context);
+    stakes[V1] = ETHER / 4n; // most of it is unbonding
+    unbonding.slashUnbonding.mockResolvedValueOnce((3n * ETHER) / 4n);
+
+    const approved = await service.approve(first.id, operator);
+
+    expect(stakes[V1]).toBe(0n);
+    expect(unbonding.slashUnbonding).toHaveBeenCalledWith(V1, (3n * ETHER) / 4n);
+    expect(approved.amount).toBe(ETHER.toString());
+    expect(rewards.plan).toHaveBeenCalledTimes(1);
+  });
+
+  it('splits only what was actually there when the queue falls short', async () => {
+    const { service, stakes, unbonding, rewards } = build();
+    const [first] = await service.proposeForOverturnedVerdict(context);
+    stakes[V1] = ETHER / 4n;
+    unbonding.slashUnbonding.mockResolvedValueOnce(ETHER / 4n);
+
+    const approved = await service.approve(first.id, operator);
+
+    expect(approved.amount).toBe((ETHER / 2n).toString());
+    expect(rewards.plan).toHaveBeenLastCalledWith(expect.anything(), ETHER / 2n);
+    expect(approved.treasuryAmount).toBe((ETHER / 4n).toString());
   });
 
   it('never slashes more than the validator still holds', async () => {

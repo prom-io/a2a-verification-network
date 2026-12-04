@@ -7,6 +7,7 @@ import { parseStake } from '../validators/staking-tiers';
 import { VerdictsService } from '../verdicts/verdicts.service';
 import { ReputationService } from '../reputation/reputation.service';
 import { SlashingRewardsService } from './slashing-rewards.service';
+import { UnbondingService } from '../validators/unbonding.service';
 import { DecideSlashingDto } from './dto/decide-slashing.dto';
 import { SlashingProposal, SlashingProposalStatus } from './entities/slashing-proposal.entity';
 import { Distribution } from './reward-distribution';
@@ -37,6 +38,7 @@ export class SlashingService {
     private readonly configService: ConfigService,
     private readonly reputationService: ReputationService,
     private readonly rewardsService: SlashingRewardsService,
+    private readonly unbondingService: UnbondingService,
   ) {}
 
   /**
@@ -124,8 +126,9 @@ export class SlashingService {
    * Executes the slash: takes it from the validator's recorded stake (which
    * also moves it to the tier the reduced stake qualifies for) and splits the
    * slashed amount between the honest validators of the job and the treasury.
-   * The amount is capped at what the validator still holds: stake may have
-   * shrunk since the proposal.
+   * Stake that is unbonding is still at risk: what the bonded stake cannot
+   * cover is taken from the withdrawal queue. The amount is capped at what the
+   * validator still holds in both.
    */
   async approve(id: string, dto: DecideSlashingDto, now = new Date()): Promise<SlashingProposal> {
     const proposal = await this.decide(id, SlashingProposalStatus.APPROVED, dto);
@@ -135,10 +138,16 @@ export class SlashingService {
       const validator = await this.validatorsService.findOne(proposal.validatorId);
       const stake = parseStake(validator.stake);
       const amount = parseStake(proposal.amount);
-      const slashed = amount > stake ? stake : amount;
+      const fromBonded = amount > stake ? stake : amount;
       // Planned before the stake moves, so a failure here leaves nothing half done.
-      distribution = await this.rewardsService.plan(proposal, slashed);
-      await this.validatorsService.updateStake(validator.id, (stake - slashed).toString());
+      distribution = await this.rewardsService.plan(proposal, amount);
+      await this.validatorsService.updateStake(validator.id, (stake - fromBonded).toString());
+      const fromUnbonding = await this.unbondingService.slashUnbonding(validator.id, amount - fromBonded);
+      const slashed = fromBonded + fromUnbonding;
+      if (slashed < amount) {
+        // Less was there than proposed; split what was actually taken.
+        distribution = await this.rewardsService.plan(proposal, slashed);
+      }
 
       proposal.amount = slashed.toString();
       proposal.executedAt = now;
