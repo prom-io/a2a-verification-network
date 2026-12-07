@@ -293,7 +293,7 @@ export class CommitRevealService {
     const size =
       Number(this.configService.get('quorum.expansionSize', 0)) || job.assignedValidators.length;
     // The policy's reputation minimum applies to late joiners as well.
-    const { candidates } = await this.eligibilityService.candidatesFor(job.policyId);
+    const { candidates } = await this.eligibilityService.candidatesFor(job);
     const outside = candidates.filter((candidate) => !job.assignedValidators.includes(candidate.id));
     // Seeded per job and expansion, like the original draw, so it can be
     // recomputed by anyone holding the validator set.

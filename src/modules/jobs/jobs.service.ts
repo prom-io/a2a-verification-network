@@ -7,6 +7,7 @@ import { SubmitJobDto } from './dto/submit-job.dto';
 import { PriorityOptions } from './priority';
 import { forbiddenTargetReason } from '../webhooks/webhook-signature';
 import { DEFAULT_THRESHOLD_BPS, QuorumWeighting } from '../commit-reveal/weighted-quorum';
+import { PoliciesService } from '../policies/policies.service';
 
 @Injectable()
 export class JobsService {
@@ -16,6 +17,7 @@ export class JobsService {
     @InjectRepository(VerificationJob)
     private readonly jobRepo: Repository<VerificationJob>,
     private readonly configService: ConfigService,
+    private readonly policiesService: PoliciesService,
   ) {}
 
   async submit(dto: SubmitJobDto): Promise<VerificationJob> {
@@ -29,11 +31,16 @@ export class JobsService {
       if (refusal) throw new BadRequestException(`callbackUrl cannot be used: ${refusal}`);
     }
 
+    // Pinned now: a policy edited while the job waits must not change its rules.
+    const pinned = await this.policiesService.pinFor(dto.policyId, dto.policyVersion);
+
     const job = this.jobRepo.create({
       sessionId: dto.sessionId,
       requestHash: dto.requestHash,
       resultHash: dto.resultHash ?? '',
       policyId: dto.policyId,
+      policyVersion: pinned?.version ?? null,
+      policyHash: pinned?.contentHash ?? null,
       artifactsRef: dto.artifactsRef ?? null,
       verdictMode: dto.verdictMode ?? VerdictMode.INSTANT,
       fee: dto.fee ?? '0',

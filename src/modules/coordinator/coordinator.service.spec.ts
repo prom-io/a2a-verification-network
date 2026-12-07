@@ -125,7 +125,9 @@ describe('CoordinatorService committee assignment', () => {
 
     const selected = await service.assignValidators('job-1', 5);
 
-    expect(eligibility.candidatesFor).toHaveBeenCalledWith('policy-1');
+    expect(eligibility.candidatesFor).toHaveBeenCalledWith(
+      expect.objectContaining({ policyId: 'policy-1' }),
+    );
     expect(selected).not.toContain('platinum-1');
     expect(selected).toHaveLength(4);
   });

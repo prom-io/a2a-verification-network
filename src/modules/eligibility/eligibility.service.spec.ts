@@ -23,7 +23,10 @@ function build(minReputationScore: string | null, scores: Record<string, number>
   };
   const policy = minReputationScore === null ? null : { id: POLICY, minReputationScore };
   const policies = {
-    findById: jest.fn(async () => policy),
+    rulesFor: jest.fn(async (_id: string, version?: number | null) =>
+      // Version 1 of the policy was not gated.
+      version === 1 ? { minReputationScore: '0.0000' } : policy,
+    ),
     findOne: jest.fn(async (id: string) => {
       if (!policy) throw new NotFoundException(`Policy ${id} not found`);
       return policy;
@@ -45,7 +48,7 @@ describe('EligibilityService.candidatesFor', () => {
   it('lets every staked validator in when the policy sets no minimum', async () => {
     const { service, reputation } = build('0.0000', SCORES);
 
-    const result = await service.candidatesFor(POLICY);
+    const result = await service.candidatesFor({ policyId: POLICY });
 
     expect(result.minScore).toBe(0);
     expect(result.candidates.map((c) => c.id)).toEqual(['veteran', 'average', 'newcomer', 'offender']);
@@ -55,7 +58,7 @@ describe('EligibilityService.candidatesFor', () => {
   it('turns away validators below the minimum and keeps unrated ones at neutral', async () => {
     const { service } = build('0.5000', SCORES);
 
-    const result = await service.candidatesFor(POLICY);
+    const result = await service.candidatesFor({ policyId: POLICY });
 
     expect(result).toEqual({
       minScore: 0.5,
@@ -71,7 +74,7 @@ describe('EligibilityService.candidatesFor', () => {
   it('keeps unrated validators out of a policy stricter than neutral', async () => {
     const { service } = build('0.7000', SCORES);
 
-    expect((await service.candidatesFor(POLICY)).candidates.map((c) => c.id)).toEqual([
+    expect((await service.candidatesFor({ policyId: POLICY })).candidates.map((c) => c.id)).toEqual([
       'veteran',
       'average',
     ]);
@@ -80,10 +83,24 @@ describe('EligibilityService.candidatesFor', () => {
   it('does not gate jobs whose policy is unknown here', async () => {
     const { service } = build(null, SCORES);
 
-    const result = await service.candidatesFor('not-a-policy');
+    const result = await service.candidatesFor({ policyId: 'not-a-policy' });
 
     expect(result.minScore).toBe(0);
     expect(result.candidates).toHaveLength(4);
+  });
+});
+
+describe('EligibilityService pinned versions', () => {
+  it('applies the rules of the version the job is pinned to', async () => {
+    const { service, policies } = build('0.7000', SCORES);
+
+    const pinned = await service.candidatesFor({ policyId: POLICY, policyVersion: 1 });
+    const current = await service.candidatesFor({ policyId: POLICY, policyVersion: 2 });
+
+    expect(pinned.minScore).toBe(0);
+    expect(pinned.candidates).toHaveLength(4);
+    expect(current.minScore).toBe(0.7);
+    expect(policies.rulesFor).toHaveBeenCalledWith(POLICY, 1);
   });
 });
 

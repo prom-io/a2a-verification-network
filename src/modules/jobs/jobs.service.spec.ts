@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Repository } from 'typeorm';
 import { JobStatus, VerdictMode, VerificationJob } from './entities/verification-job.entity';
 import { JobsService } from './jobs.service';
+import { PoliciesService } from '../policies/policies.service';
 
 function build(env: Record<string, string> = {}) {
   const rows: VerificationJob[] = [];
@@ -35,11 +36,17 @@ function build(env: Record<string, string> = {}) {
   const config = {
     get: jest.fn((key: string, fallback?: unknown) => env[key] ?? fallback),
   };
+  const policies = {
+    pinFor: jest.fn(async (policyId: string, version?: number) =>
+      policyId === dto.policyId ? { version: version ?? 3, contentHash: `0x${'cd'.repeat(32)}` } : null,
+    ),
+  };
   const service = new JobsService(
     repo as unknown as Repository<VerificationJob>,
     config as unknown as ConfigService,
+    policies as unknown as PoliciesService,
   );
-  return { service, rows, repo };
+  return { service, rows, repo, policies };
 }
 
 const dto = {
@@ -60,6 +67,22 @@ describe('JobsService', () => {
       resultHash: '',
       artifactsRef: null,
     });
+  });
+
+  it('pins the current policy version, or the one asked for', async () => {
+    const { service, policies } = build();
+
+    expect(await service.submit(dto)).toMatchObject({ policyVersion: 3, policyHash: `0x${'cd'.repeat(32)}` });
+    expect((await service.submit({ ...dto, policyVersion: 1 })).policyVersion).toBe(1);
+    expect(policies.pinFor).toHaveBeenLastCalledWith(dto.policyId, 1);
+  });
+
+  it('pins nothing for a policy this instance does not know', async () => {
+    const { service } = build();
+
+    const job = await service.submit({ ...dto, policyId: '9f9f9f9f-0000-4000-8000-000000000000' });
+
+    expect(job).toMatchObject({ policyVersion: null, policyHash: null });
   });
 
   it('keeps the requested verdict mode', async () => {

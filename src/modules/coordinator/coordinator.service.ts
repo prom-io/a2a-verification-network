@@ -118,9 +118,7 @@ export class CoordinatorService {
    */
   async assignValidators(jobId: string, size = DEFAULT_COMMITTEE_SIZE): Promise<string[]> {
     const job = await this.jobsService.findOne(jobId);
-    const { candidates: eligible, minScore, excluded } = await this.eligibilityService.candidatesFor(
-      job.policyId,
-    );
+    const { candidates: eligible, minScore, excluded } = await this.eligibilityService.candidatesFor(job);
     const selected = selectWeighted(eligible, size, jobId);
 
     if (selected.length === 0 && minScore > 0) {

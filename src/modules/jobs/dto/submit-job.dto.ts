@@ -39,6 +39,16 @@ export class SubmitJobDto {
   @IsUUID('4', { message: 'policyId must be a valid UUID v4' })
   policyId!: string;
 
+  @ApiProperty({
+    required: false,
+    minimum: 1,
+    description: 'Policy version to verify under; defaults to the current version',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  policyVersion?: number;
+
   @ApiProperty({ required: false, description: 'Reference to external artifacts (e.g. IPFS URI)' })
   @IsOptional()
   @IsString()

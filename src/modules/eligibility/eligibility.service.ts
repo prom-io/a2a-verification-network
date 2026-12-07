@@ -40,9 +40,17 @@ export class EligibilityService {
     private readonly configService: ConfigService,
   ) {}
 
-  async candidatesFor(policyId: string, now = new Date()): Promise<PolicyCandidates> {
+  /**
+   * Candidates for a job under the policy version it is pinned to; without a
+   * pin, under the policy as it is now.
+   */
+  async candidatesFor(
+    policy: { policyId: string; policyVersion?: number | null },
+    now = new Date(),
+  ): Promise<PolicyCandidates> {
+    const { policyId } = policy;
     const all = await this.validatorsService.findEligible();
-    const minScore = await this.minScoreOf(policyId);
+    const minScore = await this.minScoreOf(policyId, policy.policyVersion);
     if (minScore <= 0 || all.length === 0) return { minScore, candidates: all, excluded: 0 };
 
     const scored = await this.score(all, minScore, now);
@@ -71,11 +79,11 @@ export class EligibilityService {
     };
   }
 
-  private async minScoreOf(policyId: string): Promise<number> {
+  private async minScoreOf(policyId: string, version?: number | null): Promise<number> {
     // Jobs may name a policy this instance does not know (the policy registry
     // lives on chain too); those are not gated rather than refused here.
-    const policy = await this.policiesService.findById(policyId);
-    return parseMinScore(policy?.minReputationScore);
+    const rules = await this.policiesService.rulesFor(policyId, version);
+    return parseMinScore(rules?.minReputationScore);
   }
 
   private async score(

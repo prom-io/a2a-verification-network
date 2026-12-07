@@ -41,6 +41,14 @@ export class VerificationJob {
   @Column({ type: 'varchar' })
   policyId!: string;
 
+  /** Version of the policy the job is verified under, fixed at submission. */
+  @Column({ type: 'int', nullable: true })
+  policyVersion!: number | null;
+
+  /** Content hash of that version, so the rules can be checked independently. */
+  @Column({ type: 'varchar', length: 66, nullable: true })
+  policyHash!: string | null;
+
   @Column({ type: 'varchar', nullable: true })
   artifactsRef!: string | null;
 
