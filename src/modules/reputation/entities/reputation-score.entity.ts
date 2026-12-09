@@ -2,6 +2,7 @@ import {
   Entity,
   PrimaryGeneratedColumn,
   Column,
+  Index,
   UpdateDateColumn,
 } from 'typeorm';
 
@@ -18,6 +19,8 @@ export class ReputationScore {
   @Column({ type: 'varchar', unique: true })
   entityId!: string;
 
+  // Rankings and distributions are computed per type.
+  @Index('IDX_reputation_scores_type')
   @Column({ type: 'enum', enum: EntityType })
   entityType!: EntityType;
 

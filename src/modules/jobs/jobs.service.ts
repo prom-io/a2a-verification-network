@@ -186,6 +186,26 @@ export class JobsService {
     return (result.affected ?? 0) > 0;
   }
 
+  /**
+   * Jobs whose committee includes the validator, newest first. Served by the
+   * GIN index on assignedValidators: `@>` with a one-element array.
+   */
+  async findAssignedTo(
+    validatorId: string,
+    options: { status?: JobStatus; limit?: number } = {},
+  ): Promise<VerificationJob[]> {
+    const query = this.jobRepo
+      .createQueryBuilder('job')
+      .where('job.assignedValidators @> CAST(:committee AS jsonb)', {
+        committee: JSON.stringify([validatorId]),
+      });
+    if (options.status) query.andWhere('job.status = :status', { status: options.status });
+    return query
+      .orderBy('job.submittedAt', 'DESC')
+      .limit(options.limit ?? 50)
+      .getMany();
+  }
+
   async findBySessionId(sessionId: string): Promise<VerificationJob | null> {
     return this.jobRepo.findOneBy({ sessionId });
   }

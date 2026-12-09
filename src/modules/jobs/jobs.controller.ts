@@ -5,6 +5,7 @@ import { CoordinatorService } from '../coordinator/coordinator.service';
 import { SubmitJobDto } from './dto/submit-job.dto';
 import { DrainQueueDto } from './dto/drain-queue.dto';
 import { QueueQueryDto } from './dto/queue-query.dto';
+import { AssignedJobsQueryDto } from './dto/assigned-query.dto';
 import { JobQueueService } from './job-queue.service';
 import { JobStatus } from './entities/verification-job.entity';
 
@@ -41,6 +42,12 @@ export class JobsController {
   @ApiOperation({ summary: 'Process jobs from the head of the queue' })
   drain(@Body() dto: DrainQueueDto) {
     return this.jobQueueService.drain(dto.limit ?? 10);
+  }
+
+  @Get('assigned/:validatorId')
+  @ApiOperation({ summary: 'Jobs whose committee includes the validator, newest first' })
+  assigned(@Param('validatorId') validatorId: string, @Query() query: AssignedJobsQueryDto) {
+    return this.jobsService.findAssignedTo(validatorId, { status: query.status, limit: query.limit });
   }
 
   @Get(':id')

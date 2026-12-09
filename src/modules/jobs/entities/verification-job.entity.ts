@@ -24,6 +24,16 @@ export enum VerdictMode {
 }
 
 @Entity('verification_jobs')
+// The pending queue: a small slice of a table that only grows.
+@Index('IDX_verification_jobs_pending', ['submittedAt'], { where: `"status" = 'pending'` })
+// Commit-reveal rounds that may be past their deadline.
+@Index('IDX_verification_jobs_open_rounds', ['revealDeadline'], {
+  where: `"verdictMode" = 'commit_reveal' AND "status" IN ('assigned', 'in_progress')`,
+})
+@Index('IDX_verification_jobs_policy', ['policyId', 'policyVersion'])
+// GIN on the jsonb committee (jsonb_path_ops); TypeORM cannot describe the
+// access method, so the migration owns it and synchronize leaves it alone.
+@Index('IDX_verification_jobs_committee', { synchronize: false })
 export class VerificationJob {
   @PrimaryGeneratedColumn('uuid')
   id!: string;

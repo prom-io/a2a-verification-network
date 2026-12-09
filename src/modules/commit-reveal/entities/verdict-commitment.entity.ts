@@ -10,11 +10,12 @@ import { VerdictOutcome } from '../../verdicts/entities/verdict.entity';
 
 @Entity('verdict_commitments')
 @Unique('UQ_verdict_commitments_job_validator', ['jobId', 'validatorId'])
+// Commitments are always read per job in commit order.
+@Index('IDX_verdict_commitments_job_time', ['jobId', 'committedAt'])
 export class VerdictCommitment {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Index('IDX_verdict_commitments_jobId')
   @Column({ type: 'varchar' })
   jobId!: string;
 

@@ -85,6 +85,29 @@ describe('JobsService', () => {
     expect(job).toMatchObject({ policyVersion: null, policyHash: null });
   });
 
+  it('finds the jobs of a validator with a containment query on the committee', async () => {
+    const { service, repo } = build();
+    const query = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([]),
+    };
+    (repo as unknown as { createQueryBuilder: jest.Mock }).createQueryBuilder = jest.fn(() => query);
+
+    await service.findAssignedTo('v-7', { status: JobStatus.COMPLETED, limit: 5 });
+    await service.findAssignedTo('v-8');
+
+    expect(query.where).toHaveBeenCalledWith('job.assignedValidators @> CAST(:committee AS jsonb)', {
+      committee: '["v-7"]',
+    });
+    expect(query.andWhere).toHaveBeenCalledTimes(1);
+    expect(query.andWhere).toHaveBeenCalledWith('job.status = :status', { status: JobStatus.COMPLETED });
+    expect(query.orderBy).toHaveBeenCalledWith('job.submittedAt', 'DESC');
+    expect(query.limit.mock.calls).toEqual([[5], [50]]);
+  });
+
   it('keeps the requested verdict mode', async () => {
     const { service } = build();
 

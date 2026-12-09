@@ -1,7 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { Repository } from 'typeorm';
+import { LessThan, Repository } from 'typeorm';
 import { ethers } from 'ethers';
 import { Verdict, VerdictOutcome } from './entities/verdict.entity';
 import { BlockchainService } from '../../common/blockchain/blockchain.service';
@@ -34,6 +34,22 @@ export class VerdictsService {
   /** Same lookup for callers that treat a missing verdict as a normal case. */
   async findOptionalBySessionId(sessionId: string): Promise<Verdict | null> {
     return this.verdictRepo.findOneBy({ sessionId });
+  }
+
+  /** The verdict issued for a job, if any; served by IDX_verdicts_jobId. */
+  async findByJobId(jobId: string): Promise<Verdict> {
+    const verdict = await this.verdictRepo.findOneBy({ jobId });
+    if (!verdict) throw new NotFoundException(`Verdict for job ${jobId} not found`);
+    return verdict;
+  }
+
+  /** Most recent verdicts first; served by IDX_verdicts_publishedAt. */
+  async findRecent(limit = 50, before?: Date): Promise<Verdict[]> {
+    return this.verdictRepo.find({
+      where: before ? { publishedAt: LessThan(before) } : {},
+      order: { publishedAt: 'DESC' },
+      take: limit,
+    });
   }
 
   async findAll(): Promise<Verdict[]> {

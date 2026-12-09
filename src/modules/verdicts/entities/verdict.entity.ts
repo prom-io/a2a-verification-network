@@ -3,6 +3,7 @@ import {
   PrimaryGeneratedColumn,
   Column,
   CreateDateColumn,
+  Index,
 } from 'typeorm';
 
 export enum VerdictOutcome {
@@ -19,6 +20,7 @@ export class Verdict {
   @Column({ type: 'varchar', unique: true })
   sessionId!: string;
 
+  @Index('IDX_verdicts_jobId')
   @Column({ type: 'varchar' })
   jobId!: string;
 
@@ -34,6 +36,7 @@ export class Verdict {
   @Column({ type: 'jsonb', default: [] })
   signatures!: string[];
 
+  @Index('IDX_verdicts_publishedAt')
   @CreateDateColumn()
   publishedAt!: Date;
 }
