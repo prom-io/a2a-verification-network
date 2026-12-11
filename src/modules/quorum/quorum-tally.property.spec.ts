@@ -1,6 +1,5 @@
 import { VerdictOutcome } from '../verdicts/entities/verdict.entity';
-import { RevealedVote, tallyReveals } from './commitment';
-import { QuorumRules, QuorumWeighting, tallyWeighted } from './weighted-quorum';
+import { QuorumRules, QuorumWeighting, RevealedVote, tallyReveals, tallyWeighted } from './quorum-tally';
 
 /**
  * Property tests for the quorum tally. Instead of a handful of examples they

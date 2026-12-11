@@ -6,7 +6,7 @@ import { VerificationJob, JobStatus, VerdictMode } from './entities/verification
 import { SubmitJobDto } from './dto/submit-job.dto';
 import { PriorityOptions } from './priority';
 import { forbiddenTargetReason } from '../webhooks/webhook-signature';
-import { DEFAULT_THRESHOLD_BPS, QuorumWeighting } from '../commit-reveal/weighted-quorum';
+import { DEFAULT_THRESHOLD_BPS, QuorumWeighting } from '../quorum/quorum-tally';
 import { PoliciesService } from '../policies/policies.service';
 
 @Injectable()

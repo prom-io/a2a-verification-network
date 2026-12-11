@@ -25,15 +25,9 @@ import { selectWeighted } from '../validators/staking-tiers';
 import { VerdictCommitment } from './entities/verdict-commitment.entity';
 import { CommitVerdictDto } from './dto/commit-verdict.dto';
 import { RevealVerdictDto } from './dto/reveal-verdict.dto';
-import { Tally, computeCommitHash, recoverCommitSigner, tallyReveals } from './commitment';
-import {
-  DEFAULT_THRESHOLD_BPS,
-  QuorumRules,
-  QuorumWeighting,
-  WeightedTally,
-  requiredWeight,
-  tallyWeighted,
-} from './weighted-quorum';
+import { computeCommitHash, recoverCommitSigner } from './commitment';
+import { RoundTally } from '../quorum/quorum-tally';
+import { QuorumTallyService } from '../quorum/quorum-tally.service';
 
 export type CommitRevealPhase = 'commit' | 'reveal' | 'finalized';
 
@@ -58,12 +52,7 @@ export interface RoundStatus {
   tally: RoundTally;
 }
 
-/**
- * Vote counts per outcome, with the decision taken by the weighted tally:
- * `outcome` and `supporters` come from `weighted`, `quorum` is the number of
- * votes the threshold amounts to when every vote weighs the same.
- */
-export type RoundTally = Tally & { weighted: WeightedTally };
+export type { RoundTally } from '../quorum/quorum-tally';
 
 /**
  * Two-phase voting for a job's committee.
@@ -87,6 +76,7 @@ export class CommitRevealService {
     private readonly webhooksService: WebhooksService,
     private readonly configService: ConfigService,
     private readonly eligibilityService: EligibilityService,
+    private readonly quorumTally: QuorumTallyService,
   ) {}
 
   async commit(jobId: string, dto: CommitVerdictDto, now = new Date()): Promise<CommitmentView> {
@@ -245,28 +235,7 @@ export class CommitRevealService {
   }
 
   private tally(job: VerificationJob, commitments: VerdictCommitment[]): RoundTally {
-    const votes = commitments
-      .filter((c) => c.revealedAt && c.outcome)
-      .map((c) => ({ validatorId: c.validatorId, outcome: c.outcome as VerdictOutcome }));
-    const rules = this.rulesOf(job);
-    const counted = tallyReveals(votes, job.assignedValidators.length);
-    const weighted = tallyWeighted(votes, job.assignedValidators, rules);
-    return {
-      ...counted,
-      outcome: weighted.outcome,
-      supporters: weighted.supporters,
-      quorum: Number(requiredWeight(BigInt(job.assignedValidators.length), rules.thresholdBps)),
-      weighted,
-    };
-  }
-
-  /** The rules fixed on the job at assignment; older jobs vote one-per-validator. */
-  private rulesOf(job: VerificationJob): QuorumRules {
-    return {
-      weighting: job.quorumWeighting ?? QuorumWeighting.EQUAL,
-      thresholdBps: job.quorumThresholdBps ?? DEFAULT_THRESHOLD_BPS,
-      weights: job.committeeWeights ?? {},
-    };
+    return this.quorumTally.tally(job, commitments);
   }
 
   /** Members seated before the last expansion that never committed. */
@@ -349,9 +318,7 @@ export class CommitRevealService {
 
     // Validators that revealed the losing outcome were wrong about this job;
     // those that never revealed are left to the availability checks.
-    const dissenters = commitments
-      .filter((c) => c.revealedAt && c.outcome !== tally.outcome)
-      .map((c) => c.validatorId);
+    const dissenters = this.quorumTally.dissenters(commitments, tally);
     await this.reputationService.recordForValidators(tally.supporters, { accurate: true });
     await this.reputationService.recordForValidators(dissenters, { accurate: false });
     this.logger.log(

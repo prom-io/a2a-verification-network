@@ -5,7 +5,7 @@ import {
   MIN_THRESHOLD_BPS,
   QuorumWeighting,
   isValidThreshold,
-} from '../modules/commit-reveal/weighted-quorum';
+} from '../modules/quorum/quorum-tally';
 
 export interface QuorumConfig {
   weighting: QuorumWeighting;

@@ -1,4 +1,4 @@
-import { QuorumWeighting } from '../modules/commit-reveal/weighted-quorum';
+import { QuorumWeighting } from '../modules/quorum/quorum-tally';
 import { parseQuorumConfig } from './quorum.config';
 
 describe('parseQuorumConfig', () => {

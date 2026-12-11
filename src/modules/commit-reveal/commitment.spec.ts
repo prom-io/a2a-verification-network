@@ -1,6 +1,6 @@
 import { ethers } from 'ethers';
 import { VerdictOutcome } from '../verdicts/entities/verdict.entity';
-import { computeCommitHash, recoverCommitSigner, tallyReveals } from './commitment';
+import { computeCommitHash, recoverCommitSigner } from './commitment';
 
 const SALT = ethers.id('salt');
 
@@ -50,56 +50,5 @@ describe('recoverCommitSigner', () => {
     const signature = await wallet.signMessage(ethers.getBytes(hash));
 
     expect(recoverCommitSigner(other, signature)).not.toBe(wallet.address);
-  });
-});
-
-describe('tallyReveals', () => {
-  const vote = (validatorId: string, outcome: VerdictOutcome) => ({ validatorId, outcome });
-
-  it('needs more than half of the committee for an outcome', () => {
-    expect(tallyReveals([], 3).quorum).toBe(2);
-    expect(tallyReveals([], 4).quorum).toBe(3);
-    expect(tallyReveals([], 5).quorum).toBe(3);
-    expect(tallyReveals([], 1).quorum).toBe(1);
-  });
-
-  it('names the majority outcome and the validators behind it', () => {
-    const tally = tallyReveals(
-      [
-        vote('a', VerdictOutcome.ACCEPT),
-        vote('b', VerdictOutcome.REJECT),
-        vote('c', VerdictOutcome.ACCEPT),
-      ],
-      3,
-    );
-
-    expect(tally.outcome).toBe(VerdictOutcome.ACCEPT);
-    expect(tally.supporters).toEqual(['a', 'c']);
-    expect(tally.counts).toEqual({ accept: 2, partial: 0, reject: 1 });
-  });
-
-  it('has no outcome on a split vote', () => {
-    const tally = tallyReveals(
-      [
-        vote('a', VerdictOutcome.ACCEPT),
-        vote('b', VerdictOutcome.REJECT),
-        vote('c', VerdictOutcome.PARTIAL),
-      ],
-      3,
-    );
-
-    expect(tally.outcome).toBeNull();
-    expect(tally.supporters).toEqual([]);
-  });
-
-  it('counts silent validators against the quorum', () => {
-    // Two of five revealed and agree, but two is not a majority of five.
-    const tally = tallyReveals(
-      [vote('a', VerdictOutcome.ACCEPT), vote('b', VerdictOutcome.ACCEPT)],
-      5,
-    );
-
-    expect(tally.outcome).toBeNull();
-    expect(tally.quorum).toBe(3);
   });
 });

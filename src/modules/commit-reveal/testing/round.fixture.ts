@@ -14,6 +14,7 @@ import { VerdictOutcome } from '../../verdicts/entities/verdict.entity';
 import { ReputationService } from '../../reputation/reputation.service';
 import { WebhooksService } from '../../webhooks/webhooks.service';
 import { EligibilityService } from '../../eligibility/eligibility.service';
+import { QuorumTallyService } from '../../quorum/quorum-tally.service';
 import { CommitRevealService } from '../commit-reveal.service';
 import { computeCommitHash } from '../commitment';
 import { VerdictCommitment } from '../entities/verdict-commitment.entity';
@@ -155,6 +156,8 @@ export function buildRound(
     webhooks as unknown as WebhooksService,
     config as unknown as ConfigService,
     eligibility as unknown as EligibilityService,
+    // Pure domain logic: the real thing, not a stub.
+    new QuorumTallyService(),
   );
 
   /** Builds the commit payload a validator node would send. */

@@ -5,8 +5,10 @@ import {
   isValidThreshold,
   memberWeights,
   requiredWeight,
+  tallyReveals,
+  tallyRound,
   tallyWeighted,
-} from './weighted-quorum';
+} from './quorum-tally';
 
 const { ACCEPT, PARTIAL, REJECT } = VerdictOutcome;
 const ETHER = 10n ** 18n;
@@ -163,5 +165,80 @@ describe('tallyWeighted', () => {
 
     expect(tally.outcome).toBe(ACCEPT);
     expect(tally.totalWeight).toBe('3');
+  });
+});
+
+describe('tallyReveals', () => {
+  const vote = (validatorId: string, outcome: VerdictOutcome) => ({ validatorId, outcome });
+
+  it('needs more than half of the committee for an outcome', () => {
+    expect(tallyReveals([], 3).quorum).toBe(2);
+    expect(tallyReveals([], 4).quorum).toBe(3);
+    expect(tallyReveals([], 5).quorum).toBe(3);
+    expect(tallyReveals([], 1).quorum).toBe(1);
+  });
+
+  it('names the majority outcome and the validators behind it', () => {
+    const tally = tallyReveals(
+      [
+        vote('a', VerdictOutcome.ACCEPT),
+        vote('b', VerdictOutcome.REJECT),
+        vote('c', VerdictOutcome.ACCEPT),
+      ],
+      3,
+    );
+
+    expect(tally.outcome).toBe(VerdictOutcome.ACCEPT);
+    expect(tally.supporters).toEqual(['a', 'c']);
+    expect(tally.counts).toEqual({ accept: 2, partial: 0, reject: 1 });
+  });
+
+  it('has no outcome on a split vote', () => {
+    const tally = tallyReveals(
+      [
+        vote('a', VerdictOutcome.ACCEPT),
+        vote('b', VerdictOutcome.REJECT),
+        vote('c', VerdictOutcome.PARTIAL),
+      ],
+      3,
+    );
+
+    expect(tally.outcome).toBeNull();
+    expect(tally.supporters).toEqual([]);
+  });
+
+  it('counts silent validators against the quorum', () => {
+    // Two of five revealed and agree, but two is not a majority of five.
+    const tally = tallyReveals(
+      [vote('a', VerdictOutcome.ACCEPT), vote('b', VerdictOutcome.ACCEPT)],
+      5,
+    );
+
+    expect(tally.outcome).toBeNull();
+    expect(tally.quorum).toBe(3);
+  });
+});
+
+describe('tallyRound', () => {
+  it('reports the head count but decides by weight', () => {
+    const tally = tallyRound(
+      [
+        { validatorId: 'whale', outcome: ACCEPT },
+        { validatorId: 'small', outcome: REJECT },
+        { validatorId: 'other', outcome: REJECT },
+      ],
+      ['whale', 'small', 'other'],
+      stakeRules({ whale: eth(10), small: eth(1), other: eth(1) }),
+    );
+
+    expect(tally.counts).toEqual({ accept: 1, partial: 0, reject: 2 });
+    expect(tally.outcome).toBe(ACCEPT);
+    expect(tally.supporters).toEqual(['whale']);
+    expect(tally.quorum).toBe(2);
+    expect(tally.weighted.totalWeight).toBe(eth(12));
+  });
+
+  it('turns the threshold into a head count for display', () => {
+    expect(tallyRound([], ['a', 'b', 'c', 'd', 'e'], { ...stakeRules({}), thresholdBps: 8000 }).quorum).toBe(4);
   });
 });

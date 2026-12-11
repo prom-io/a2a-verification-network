@@ -1,6 +1,6 @@
 import { JobStatus } from '../jobs/entities/verification-job.entity';
 import { VerdictOutcome } from '../verdicts/entities/verdict.entity';
-import { QuorumWeighting } from './weighted-quorum';
+import { QuorumWeighting } from '../quorum/quorum-tally';
 import { at, buildRound } from './testing/round.fixture';
 
 const ETHER = 10n ** 18n;

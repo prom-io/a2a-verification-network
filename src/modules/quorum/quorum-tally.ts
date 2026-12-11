@@ -1,6 +1,55 @@
 import { VerdictOutcome } from '../verdicts/entities/verdict.entity';
 import { parseStake } from '../validators/staking-tiers';
-import { RevealedVote } from './commitment';
+
+/**
+ * Quorum tallying for committee votes, as pure functions: no I/O, no clock,
+ * the same answer for the same input. Commit-reveal rounds use it through
+ * QuorumTallyService; anyone holding the votes and the rules recorded on a
+ * job can recompute the result with it.
+ */
+
+export interface RevealedVote {
+  validatorId: string;
+  outcome: VerdictOutcome;
+}
+
+export interface Tally {
+  /** Outcome backed by a strict majority of the committee, if there is one. */
+  outcome: VerdictOutcome | null;
+  /** Validators that revealed the winning outcome. */
+  supporters: string[];
+  counts: Record<VerdictOutcome, number>;
+  /** Votes one outcome needs: more than half of the whole committee. */
+  quorum: number;
+}
+
+/**
+ * Counts revealed votes against the size of the committee, not against the
+ * number of reveals: validators that stay silent must not make it easier for
+ * the rest to reach a verdict.
+ */
+export function tallyReveals(votes: RevealedVote[], committeeSize: number): Tally {
+  const counts: Record<VerdictOutcome, number> = {
+    [VerdictOutcome.ACCEPT]: 0,
+    [VerdictOutcome.PARTIAL]: 0,
+    [VerdictOutcome.REJECT]: 0,
+  };
+  for (const vote of votes) counts[vote.outcome]++;
+
+  const quorum = Math.floor(committeeSize / 2) + 1;
+  const winner = (Object.keys(counts) as VerdictOutcome[]).find(
+    (outcome) => counts[outcome] >= quorum,
+  );
+
+  return {
+    outcome: winner ?? null,
+    supporters: winner
+      ? votes.filter((vote) => vote.outcome === winner).map((vote) => vote.validatorId)
+      : [],
+    counts,
+    quorum,
+  };
+}
 
 /** How much a committee member's vote counts. */
 export enum QuorumWeighting {
@@ -113,5 +162,29 @@ export function tallyWeighted(
     },
     totalWeight: totalWeight.toString(),
     requiredWeight: required.toString(),
+  };
+}
+
+/**
+ * Vote counts per outcome, with the decision taken by the weighted tally:
+ * `outcome` and `supporters` come from `weighted`, `quorum` is the number of
+ * votes the threshold amounts to when every vote weighs the same.
+ */
+export type RoundTally = Tally & { weighted: WeightedTally };
+
+/** Both readings of a round: the head count for display, the weighted tally for the decision. */
+export function tallyRound(
+  votes: RevealedVote[],
+  committee: string[],
+  rules: QuorumRules,
+): RoundTally {
+  const counted = tallyReveals(votes, committee.length);
+  const weighted = tallyWeighted(votes, committee, rules);
+  return {
+    ...counted,
+    outcome: weighted.outcome,
+    supporters: weighted.supporters,
+    quorum: Number(requiredWeight(BigInt(committee.length), rules.thresholdBps)),
+    weighted,
   };
 }

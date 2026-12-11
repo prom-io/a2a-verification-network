@@ -5,7 +5,7 @@ import {
   CreateDateColumn,
   Index,
 } from 'typeorm';
-import { QuorumWeighting } from '../../commit-reveal/weighted-quorum';
+import { QuorumWeighting } from '../../quorum/quorum-tally';
 
 export enum JobStatus {
   PENDING = 'pending',
