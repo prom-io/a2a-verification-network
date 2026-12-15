@@ -36,6 +36,12 @@ Swagger docs available at `http://localhost:3002/api/docs`.
 | `npm run test` | Run unit tests |
 | `npm run test:e2e` | Run integration tests (supertest) |
 
+## Documentation
+
+- [docs/ADVANCED.md](docs/ADVANCED.md): committees, quorum and commit-reveal voting, disputes and appeals, slashing and unbonding, reputation
+- [docs/WEBHOOKS.md](docs/WEBHOOKS.md): verdict webhooks and payment rail callbacks
+- [docs/TESTNET.md](docs/TESTNET.md), [docs/CI-CD.md](docs/CI-CD.md), [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md), [docs/SECURITY-HARDENING.md](docs/SECURITY-HARDENING.md)
+
 ## Smart Contracts
 
 Contracts live in `contracts/` and use Foundry.
