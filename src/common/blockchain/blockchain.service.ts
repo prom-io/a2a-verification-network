@@ -4,6 +4,16 @@ import { ethers } from 'ethers';
 import { withRetry, RetryOptions } from './retry.util';
 import { NonceManager } from './nonce-manager';
 
+const GWEI = 10n ** 9n;
+
+export class GasAboveCapError extends Error {
+  readonly code = 'GAS_PRICE_ABOVE_CAP';
+  constructor(currentWei: bigint, capWei: bigint) {
+    super(`Network fee ${currentWei / GWEI} gwei is above the cap of ${capWei / GWEI} gwei`);
+    this.name = 'GasAboveCapError';
+  }
+}
+
 @Injectable()
 export class BlockchainService implements OnModuleInit {
   private readonly logger = new Logger(BlockchainService.name);
@@ -22,7 +32,25 @@ export class BlockchainService implements OnModuleInit {
     this.provider = new ethers.JsonRpcProvider(rpcUrl);
     this.wallet = new ethers.Wallet(privateKey, this.provider);
     this.nonceManager = new NonceManager(this.wallet, this.logger);
-    this.logger.log(`Blockchain connected: ${rpcUrl}, wallet: ${this.wallet.address}`);
+    this.logger.log(
+      `Blockchain connected: ${rpcUrl}, wallet: ${this.wallet.address}, ` +
+        `profile: ${this.configService.get<string>('network.name', 'local')}, ` +
+        `confirmations: ${this.configService.get<number>('network.confirmations', 1)}`,
+    );
+  }
+
+  /**
+   * Refuses to send while the network fee is above the profile's cap. The
+   * error is transient on purpose: posting is retried later, when the spike
+   * is over, instead of paying for it.
+   */
+  async assertGasWithinCap(): Promise<void> {
+    const capGwei = Number(this.configService.get('network.maxFeePerGasGwei', 0));
+    if (!(capGwei > 0)) return;
+    const capWei = BigInt(Math.round(capGwei * 1e9));
+    const fees = await this.provider.getFeeData();
+    const current = fees.maxFeePerGas ?? fees.gasPrice;
+    if (current !== null && current > capWei) throw new GasAboveCapError(current, capWei);
   }
 
   getProvider(): ethers.JsonRpcProvider { return this.provider; }

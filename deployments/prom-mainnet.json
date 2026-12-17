@@ -1,0 +1,33 @@
+{
+  "network": "prom-mainnet",
+  "chainId": null,
+  "explorerUrl": null,
+  "confirmations": 12,
+  "solcVersion": "0.8.24",
+  "profile": "mainnet",
+  "deployedAt": null,
+  "deployedBlock": null,
+  "contracts": {
+    "ValidatorRegistry": {
+      "address": null,
+      "constructorArgs": []
+    },
+    "PolicyRegistry": {
+      "address": null,
+      "constructorArgs": []
+    },
+    "VerdictRegistry": {
+      "address": null,
+      "constructorArgs": []
+    },
+    "SlashingRewards": {
+      "address": null,
+      "constructorArgs": ["ValidatorRegistry"]
+    }
+  },
+  "notes": [
+    "Filled in from the mainnet deployment; do not hand-edit.",
+    "chainId stays null until the mainnet chain id is fixed; addresses are only read when it matches CHAIN_ID.",
+    "History of this file is the rollback record - see docs/MAINNET-RUNBOOK.md once it exists."
+  ]
+}

@@ -5,7 +5,7 @@ import { BlockchainService } from '../../common/blockchain/blockchain.service';
 import { Verdict, VerdictOutcome } from './entities/verdict.entity';
 import { VerdictsService } from './verdicts.service';
 
-function build() {
+function build(settings: Record<string, unknown> = {}) {
   const verdict = {
     id: 'verdict-1',
     sessionId: 'session-1',
@@ -18,7 +18,7 @@ function build() {
     ),
     find: jest.fn(async () => [verdict]),
   };
-  const config = { get: jest.fn((_key: string, fallback?: unknown) => fallback) };
+  const config = { get: jest.fn((key: string, fallback?: unknown) => settings[key] ?? fallback) };
   const service = new VerdictsService(
     repo as unknown as Repository<Verdict>,
     {} as BlockchainService,
@@ -59,5 +59,22 @@ describe('VerdictsService lookups', () => {
         take: 5,
       }),
     );
+  });
+});
+
+describe('VerdictsService finality', () => {
+  it('waits as long as the network profile asks', () => {
+    const { service } = build({
+      'deployments.chainId': 9001,
+      'network.confirmations': 12,
+      'network.finalityTimeoutMs': 900_000,
+    });
+
+    expect(service.finalityOptions()).toEqual({ confirmations: 12, timeoutMs: 900_000 });
+  });
+
+  it('falls back to the chain default without a profile', () => {
+    expect(build({ 'deployments.chainId': 71234 }).service.finalityOptions()).toEqual({ confirmations: 6 });
+    expect(build().service.finalityOptions()).toEqual({ confirmations: 1 });
   });
 });

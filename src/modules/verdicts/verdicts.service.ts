@@ -56,6 +56,17 @@ export class VerdictsService {
     return this.verdictRepo.find();
   }
 
+  /** Confirmations and wait ceiling of the network profile in use. */
+  finalityOptions(): { confirmations: number; timeoutMs?: number } {
+    const chainId = this.configService.get<number>('deployments.chainId', 31337);
+    const confirmations = confirmationsForChain(
+      chainId,
+      this.configService.get<number>('network.confirmations'),
+    );
+    const timeoutMs = Number(this.configService.get('network.finalityTimeoutMs', 0));
+    return timeoutMs > 0 ? { confirmations, timeoutMs } : { confirmations };
+  }
+
   async createAndPublish(params: {
     sessionId: string;
     jobId: string;
@@ -82,6 +93,7 @@ export class VerdictsService {
         const outcomeEnum = params.outcome === VerdictOutcome.ACCEPT ? 0 : params.outcome === VerdictOutcome.PARTIAL ? 1 : 2;
         const metaHashBytes = ethers.keccak256(ethers.toUtf8Bytes(params.metaHash));
         const walletAddress = await this.blockchainService.getWalletAddress();
+        await this.blockchainService.assertGasWithinCap();
         // Serialised through the nonce manager: two verdicts published at the
         // same time otherwise read the same pending nonce and one replaces the
         // other, leaving a verdict logged as published that never landed.
@@ -98,16 +110,10 @@ export class VerdictsService {
         // Wait for finality rather than a single confirmation: the payment
         // rail settles against this verdict, and settling against one that a
         // reorg later removes cannot be undone.
-        const chainId = this.configService.get<number>('deployments.chainId', 31337);
         const receipt = await waitForFinality(
           this.blockchainService.getProvider(),
           tx.hash,
-          {
-            confirmations: confirmationsForChain(
-              chainId,
-              this.configService.get<number>('deployments.confirmations'),
-            ),
-          },
+          this.finalityOptions(),
           this.logger,
         );
         txHash = receipt.hash;

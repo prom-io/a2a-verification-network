@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { registerAs } from '@nestjs/config';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { resolveNetworkProfile } from './network.config';
 
 export interface ContractDeployment {
   validatorRegistry: string;
@@ -35,7 +36,8 @@ interface PinnedDeployment {
  * so a fresh checkout talks to the right contracts without anyone copying
  * addresses around by hand.
  */
-function pinnedFor(chainId: number): Record<string, string> {
+function pinnedFor(chainId: number, file: string | null): Record<string, string> {
+  if (!file) return {};
   const candidates = [
     join(process.cwd(), 'deployments'),
     join(__dirname, '..', '..', 'deployments'),
@@ -43,7 +45,7 @@ function pinnedFor(chainId: number): Record<string, string> {
 
   for (const dir of candidates) {
     if (!existsSync(dir)) continue;
-    for (const name of ['prom-testnet.json']) {
+    for (const name of [file]) {
       const file = join(dir, name);
       if (!existsSync(file)) continue;
       try {
@@ -69,10 +71,11 @@ function pinnedFor(chainId: number): Record<string, string> {
  * infra deploy script fills them in after anvil starts.
  */
 export default registerAs('deployments', (): DeploymentRegistry => {
-  const chainId = Number(process.env.CHAIN_ID ?? 31337);
+  const network = resolveNetworkProfile();
+  const chainId = network.chainId;
   const isLocal = LOCAL_CHAIN_IDS.includes(chainId);
 
-  const pinned = pinnedFor(chainId);
+  const pinned = pinnedFor(chainId, network.deploymentFile);
 
   const contracts: ContractDeployment = {
     validatorRegistry:
@@ -94,15 +97,19 @@ export default registerAs('deployments', (): DeploymentRegistry => {
     } else {
       throw new Error(
         `Chain ${chainId}: missing contract addresses for ${unset.join(', ')}. ` +
-          'Deploy with script/DeployTestnet.s.sol and fill them into the env.',
+          `Deploy the contracts for the ${network.name} profile and fill them into the env ` +
+          `or deployments/${network.deploymentFile ?? '<network>.json'}.`,
       );
     }
   }
 
   return {
     chainId,
-    confirmations: Number(process.env.BLOCKCHAIN_CONFIRMATIONS ?? (isLocal ? 1 : 6)),
-    explorerUrl: process.env.PROM_TESTNET_EXPLORER_URL ?? '',
+    confirmations: network.confirmations,
+    explorerUrl:
+      (network.name === 'mainnet'
+        ? process.env.PROM_MAINNET_EXPLORER_URL
+        : process.env.PROM_TESTNET_EXPLORER_URL) ?? '',
     contracts,
   };
 });

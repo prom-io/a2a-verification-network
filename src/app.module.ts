@@ -15,6 +15,7 @@ import securityConfig from './config/security.config';
 import deploymentsConfig from './config/deployments.config';
 import reputationConfig from './config/reputation.config';
 import quorumConfig from './config/quorum.config';
+import networkConfig from './config/network.config';
 import { BlockchainModule } from './common/blockchain/blockchain.module';
 import { HealthModule } from './modules/health/health.module';
 import { ValidatorsModule } from './modules/validators/validators.module';
@@ -33,7 +34,14 @@ import { EligibilityModule } from './modules/eligibility/eligibility.module';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [blockchainConfig, securityConfig, deploymentsConfig, reputationConfig, quorumConfig],
+      load: [
+        blockchainConfig,
+        networkConfig,
+        securityConfig,
+        deploymentsConfig,
+        reputationConfig,
+        quorumConfig,
+      ],
     }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
