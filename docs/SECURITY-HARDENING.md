@@ -51,3 +51,28 @@ Primary risks:
 - Rotate JWT/CSRF secrets per environment.
 - Persist refresh token revocation for multi-instance deployment.
 - Wire audit logs to centralized SIEM and alert on role/CSRF violations.
+
+## Startup validation on mainnet
+
+With `NETWORK_PROFILE=mainnet` the service checks its environment before any
+module starts (`src/config/config-validation.ts`) and refuses to boot, listing
+every problem at once, when it finds:
+
+- `NODE_ENV` other than `production`;
+- a missing, development or testnet `CHAIN_ID`, or one that differs from
+  `PROM_MAINNET_CHAIN_ID`;
+- an RPC URL that is local or not https/wss;
+- no signer key, or one of the published anvil/hardhat keys;
+- a missing, zero or duplicated contract address;
+- confirmations below 12, a finality timeout under a minute, a fee cap of 0;
+- a missing, repository-default or short (under 32 characters) JWT, CSRF or
+  webhook signing secret, or one secret used for both JWT and CSRF;
+- `WEBHOOK_ALLOW_PRIVATE_TARGETS=true`, or a payment rail callback without
+  https or without its own secret;
+- a default database password, the `postgres` superuser, or
+  `DATABASE_SYNCHRONIZE=true`;
+- `SLASHING_ENABLED=false`, or no explicit `VALIDATOR_MIN_STAKE_WEI`;
+- CORS origins that are missing, wildcards, local or plain http; HSTS off;
+  test-sized rate limits.
+
+`local` and `testnet` are not checked: their defaults are what is refused here.

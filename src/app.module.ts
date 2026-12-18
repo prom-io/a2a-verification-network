@@ -16,6 +16,7 @@ import deploymentsConfig from './config/deployments.config';
 import reputationConfig from './config/reputation.config';
 import quorumConfig from './config/quorum.config';
 import networkConfig from './config/network.config';
+import { validateConfig } from './config/config-validation';
 import { BlockchainModule } from './common/blockchain/blockchain.module';
 import { HealthModule } from './modules/health/health.module';
 import { ValidatorsModule } from './modules/validators/validators.module';
@@ -34,6 +35,8 @@ import { EligibilityModule } from './modules/eligibility/eligibility.module';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      // Runs before any module is built; refuses unsafe mainnet settings.
+      validate: validateConfig,
       load: [
         blockchainConfig,
         networkConfig,
