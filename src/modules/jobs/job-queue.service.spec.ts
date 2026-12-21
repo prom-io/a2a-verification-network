@@ -3,6 +3,7 @@ import { CoordinatorService } from '../coordinator/coordinator.service';
 import { JobStatus, VerificationJob } from './entities/verification-job.entity';
 import { JobQueueService } from './job-queue.service';
 import { JobsService } from './jobs.service';
+import { PauseService } from '../ops/pause.service';
 import { DEFAULT_PRIORITY_OPTIONS } from './priority';
 
 const UNIT = DEFAULT_PRIORITY_OPTIONS.feeUnitWei;
@@ -49,10 +50,12 @@ function build(jobs: VerificationJob[], env: Record<string, unknown> = {}) {
     }),
   };
   const config = { get: jest.fn((key: string, fallback?: unknown) => env[key] ?? fallback) };
+  const pause = { isPaused: jest.fn((_scope: string) => Boolean(env.PAUSED)) };
   const service = new JobQueueService(
     jobsService as unknown as JobsService,
     coordinator as unknown as CoordinatorService,
     config as unknown as ConfigService,
+    pause as unknown as PauseService,
   );
   return { service, jobsService, coordinator, processed };
 }
@@ -105,6 +108,16 @@ describe('JobQueueService.list', () => {
 });
 
 describe('JobQueueService.drain', () => {
+  it('leaves the queue untouched while verdict posting is paused', async () => {
+    const { service, jobsService, processed } = build([pendingJob('a', 1), pendingJob('b', 2)], {
+      PAUSED: true,
+    });
+
+    expect(await service.drain(10, NOW)).toEqual([]);
+    expect(jobsService.claimPending).not.toHaveBeenCalled();
+    expect(processed).toEqual([]);
+  });
+
   it('processes the head of the queue in priority order', async () => {
     const { service, processed } = build([
       pendingJob('free', 0),

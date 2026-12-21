@@ -1,6 +1,8 @@
+import { ServiceUnavailableException } from '@nestjs/common';
 import { CoordinatorService, DEFAULT_COMMITTEE_SIZE } from './coordinator.service';
 import { JobsService } from '../jobs/jobs.service';
 import { EligibilityService } from '../eligibility/eligibility.service';
+import { PauseService } from '../ops/pause.service';
 import { VerdictsService } from '../verdicts/verdicts.service';
 import { ReputationService } from '../reputation/reputation.service';
 import { WebhooksService } from '../webhooks/webhooks.service';
@@ -41,14 +43,21 @@ function build(
     notifyVerdict: jest.fn().mockResolvedValue(null),
     notifyJobFailed: jest.fn().mockResolvedValue(null),
   };
+  const pause = {
+    assertNotPaused: jest.fn((scope: string) => {
+      if (pause.paused.includes(scope)) throw new ServiceUnavailableException(`${scope} is paused`);
+    }),
+    paused: [] as string[],
+  };
   const service = new CoordinatorService(
     jobs as unknown as JobsService,
     eligibility as unknown as EligibilityService,
     verdicts as unknown as VerdictsService,
     reputation as unknown as ReputationService,
     webhooks as unknown as WebhooksService,
+    pause as unknown as PauseService,
   );
-  return { service, jobs, validators, eligibility, verdicts, reputation, webhooks };
+  return { service, jobs, validators, eligibility, verdicts, reputation, webhooks, pause };
 }
 
 const pool = [
@@ -146,6 +155,17 @@ describe('CoordinatorService committee assignment', () => {
       expect.objectContaining({ id: 'job-1' }),
       'no staked validator meets the reputation minimum of the policy',
     );
+  });
+
+  it('touches nothing while verdict posting is paused', async () => {
+    const { service, pause, jobs, verdicts } = build(pool);
+    pause.paused.push('verdict_posting');
+
+    await expect(service.processJob('job-1')).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    expect(jobs.assignValidators).not.toHaveBeenCalled();
+    expect(jobs.updateStatus).not.toHaveBeenCalled();
+    expect(verdicts.createAndPublish).not.toHaveBeenCalled();
   });
 
   it('publishes the verdict with the assigned committee and completes the job', async () => {

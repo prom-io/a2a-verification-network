@@ -7,6 +7,7 @@ import { WebhooksService } from '../webhooks/webhooks.service';
 import { JobStatus, VerdictMode } from '../jobs/entities/verification-job.entity';
 import { VerdictOutcome } from '../verdicts/entities/verdict.entity';
 import { selectWeighted } from '../validators/staking-tiers';
+import { PauseScope, PauseService } from '../ops/pause.service';
 
 /** Validators drawn for a job when nothing asks for a different size. */
 export const DEFAULT_COMMITTEE_SIZE = 3;
@@ -24,6 +25,7 @@ export class CoordinatorService {
     private readonly verdictsService: VerdictsService,
     private readonly reputationService: ReputationService,
     private readonly webhooksService: WebhooksService,
+    private readonly pauseService: PauseService,
   ) {}
 
   async processJob(jobId: string): Promise<{
@@ -33,6 +35,9 @@ export class CoordinatorService {
     verdictId: string | null;
     txHash?: string;
   }> {
+    // Checked before the committee is drawn: a paused job goes back to the
+    // queue untouched and is processed normally once the pause is lifted.
+    this.pauseService.assertNotPaused(PauseScope.VERDICT_POSTING);
     const validators = await this.assignValidators(jobId);
     const job = await this.jobsService.findOne(jobId);
 

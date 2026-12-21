@@ -28,6 +28,7 @@ import { RevealVerdictDto } from './dto/reveal-verdict.dto';
 import { computeCommitHash, recoverCommitSigner } from './commitment';
 import { RoundTally } from '../quorum/quorum-tally';
 import { QuorumTallyService } from '../quorum/quorum-tally.service';
+import { PauseScope, PauseService } from '../ops/pause.service';
 
 export type CommitRevealPhase = 'commit' | 'reveal' | 'finalized';
 
@@ -77,6 +78,7 @@ export class CommitRevealService {
     private readonly configService: ConfigService,
     private readonly eligibilityService: EligibilityService,
     private readonly quorumTally: QuorumTallyService,
+    private readonly pauseService: PauseService,
   ) {}
 
   async commit(jobId: string, dto: CommitVerdictDto, now = new Date()): Promise<CommitmentView> {
@@ -158,7 +160,9 @@ export class CommitRevealService {
     await this.commitmentRepo.save(commitment);
     this.logger.log(`Validator ${dto.validatorId} revealed ${dto.outcome} for job ${jobId}`);
 
-    if (commitments.every((c) => c.revealedAt)) {
+    // While verdict posting is paused the vote is kept and the round stays
+    // open; finalize settles it once the pause is lifted.
+    if (commitments.every((c) => c.revealedAt) && !this.pauseService.isPaused(PauseScope.VERDICT_POSTING)) {
       await this.settle(job, commitments, now);
     }
     return this.status(jobId, now);
@@ -170,6 +174,7 @@ export class CommitRevealService {
    * validator committed and then went silent.
    */
   async finalize(jobId: string, now = new Date()): Promise<RoundStatus> {
+    this.pauseService.assertNotPaused(PauseScope.VERDICT_POSTING);
     const { job, commitments } = await this.loadRound(jobId);
     const phase = this.phaseOf(job, commitments, now);
     if (phase === 'commit') {

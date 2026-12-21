@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { JobsService } from '../jobs/jobs.service';
 import { CommitRevealService } from './commit-reveal.service';
+import { PauseScope, PauseService } from '../ops/pause.service';
 
 export interface SweepResult {
   /** Rounds closed with a verdict. */
@@ -32,6 +33,7 @@ export class QuorumTimeoutService implements OnModuleInit, OnModuleDestroy {
     private readonly jobsService: JobsService,
     private readonly commitRevealService: CommitRevealService,
     private readonly configService: ConfigService,
+    private readonly pauseService: PauseService,
   ) {}
 
   onModuleInit(): void {
@@ -52,7 +54,7 @@ export class QuorumTimeoutService implements OnModuleInit, OnModuleDestroy {
 
   async sweep(now = new Date(), limit = 50): Promise<SweepResult> {
     const result: SweepResult = { completed: [], expanded: [], failed: [], errors: [] };
-    if (this.sweeping) return result;
+    if (this.sweeping || this.pauseService.isPaused(PauseScope.VERDICT_POSTING)) return result;
     this.sweeping = true;
     try {
       for (const job of await this.jobsService.findExpiredRounds(now, limit)) {

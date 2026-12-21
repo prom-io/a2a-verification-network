@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ethers } from 'ethers';
 import { Repository } from 'typeorm';
@@ -15,6 +15,7 @@ import { ReputationService } from '../../reputation/reputation.service';
 import { WebhooksService } from '../../webhooks/webhooks.service';
 import { EligibilityService } from '../../eligibility/eligibility.service';
 import { QuorumTallyService } from '../../quorum/quorum-tally.service';
+import { PauseService } from '../../ops/pause.service';
 import { CommitRevealService } from '../commit-reveal.service';
 import { computeCommitHash } from '../commitment';
 import { VerdictCommitment } from '../entities/verdict-commitment.entity';
@@ -125,6 +126,20 @@ export function buildRound(
   const config = {
     get: jest.fn((key: string, fallback?: unknown) => settings[key] ?? fallback),
   };
+  /** Verdict posting is open unless a test pauses it. */
+  const pauseState = { paused: false };
+  const pause = {
+    get paused(): boolean {
+      return pauseState.paused;
+    },
+    set paused(value: boolean) {
+      pauseState.paused = value;
+    },
+    isPaused: jest.fn((): boolean => pauseState.paused),
+    assertNotPaused: jest.fn((): void => {
+      if (pauseState.paused) throw new ServiceUnavailableException('verdict_posting is paused');
+    }),
+  };
   /** Admits every staked validator unless a test narrows it down. */
   const eligibility = {
     candidatesFor: jest.fn(async () => ({
@@ -158,6 +173,7 @@ export function buildRound(
     eligibility as unknown as EligibilityService,
     // Pure domain logic: the real thing, not a stub.
     new QuorumTallyService(),
+    pause as unknown as PauseService,
   );
 
   /** Builds the commit payload a validator node would send. */
@@ -192,6 +208,7 @@ export function buildRound(
     webhooks,
     validatorsService,
     eligibility,
+    pause,
     reserve,
     addReserve,
     commitPayload,

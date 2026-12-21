@@ -3,6 +3,7 @@ import { JobsService } from '../jobs/jobs.service';
 import { VerdictOutcome } from '../verdicts/entities/verdict.entity';
 import { CommitRevealService } from './commit-reveal.service';
 import { QuorumTimeoutService } from './quorum-timeout.service';
+import { PauseService } from '../ops/pause.service';
 
 const NOW = new Date('2026-05-01T12:00:00.000Z');
 
@@ -22,10 +23,12 @@ function build(settings: Record<string, unknown> = {}) {
     }),
   };
   const config = { get: jest.fn((key: string, fallback?: unknown) => settings[key] ?? fallback) };
+  const pause = { isPaused: jest.fn(() => Boolean(settings.paused)) };
   const service = new QuorumTimeoutService(
     jobs as unknown as JobsService,
     commitReveal as unknown as CommitRevealService,
     config as unknown as ConfigService,
+    pause as unknown as PauseService,
   );
   return { service, jobs, commitReveal };
 }
@@ -55,6 +58,13 @@ describe('QuorumTimeoutService', () => {
 
     expect(result.errors).toEqual([{ jobId: 'missing', error: 'Job missing not found' }]);
     expect(result.completed).toEqual(['decided']);
+  });
+
+  it('leaves expired rounds alone while verdict posting is paused', async () => {
+    const { service, jobs } = build({ paused: true });
+
+    expect(await service.sweep(NOW)).toEqual({ completed: [], expanded: [], failed: [], errors: [] });
+    expect(jobs.findExpiredRounds).not.toHaveBeenCalled();
   });
 
   it('does not run two sweeps at once', async () => {

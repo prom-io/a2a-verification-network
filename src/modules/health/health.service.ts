@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { PauseService, PauseState } from '../ops/pause.service';
 
 export interface HealthStatus {
   status: 'ok' | 'degraded' | 'down';
@@ -10,6 +11,8 @@ export interface HealthStatus {
   checks: {
     database: { status: string; latencyMs?: number; error?: string };
   };
+  /** Emergency pause per scope; a paused service is up but not issuing verdicts. */
+  pause: Record<string, PauseState>;
 }
 
 @Injectable()
@@ -17,7 +20,10 @@ export class HealthService {
   private readonly logger = new Logger(HealthService.name);
   private readonly startTime = Date.now();
 
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly pauseService: PauseService,
+  ) {}
 
   async check(): Promise<HealthStatus> {
     const dbCheck = await this.checkDatabase();
@@ -31,6 +37,7 @@ export class HealthService {
       checks: {
         database: dbCheck,
       },
+      pause: this.pauseService.status(),
     };
   }
 

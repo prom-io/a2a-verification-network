@@ -4,6 +4,7 @@ import { CoordinatorService } from '../coordinator/coordinator.service';
 import { JobStatus, VerificationJob } from './entities/verification-job.entity';
 import { JobsService } from './jobs.service';
 import { DEFAULT_PRIORITY_OPTIONS, PriorityOptions, orderQueue } from './priority';
+import { PauseScope, PauseService } from '../ops/pause.service';
 
 export interface QueuedJobView {
   position: number;
@@ -35,6 +36,7 @@ export class JobQueueService implements OnModuleInit, OnModuleDestroy {
     private readonly jobsService: JobsService,
     private readonly coordinatorService: CoordinatorService,
     private readonly configService: ConfigService,
+    private readonly pauseService: PauseService,
   ) {}
 
   onModuleInit(): void {
@@ -74,7 +76,8 @@ export class JobQueueService implements OnModuleInit, OnModuleDestroy {
    * drain moves on; one poisoned job must not block everything behind it.
    */
   async drain(limit = 10, now = new Date()): Promise<DrainResult[]> {
-    if (this.draining) return [];
+    // Paused: the queue keeps its jobs, in order, for when posting resumes.
+    if (this.draining || this.pauseService.isPaused(PauseScope.VERDICT_POSTING)) return [];
     this.draining = true;
     try {
       const results: DrainResult[] = [];

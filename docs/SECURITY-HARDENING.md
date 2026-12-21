@@ -52,6 +52,23 @@ Primary risks:
 - Persist refresh token revocation for multi-instance deployment.
 - Wire audit logs to centralized SIEM and alert on role/CSRF violations.
 
+## Emergency pause
+
+`POST /ops/pause` with `{ scope, reason, actor }` stops, on every instance
+within `PAUSE_REFRESH_MS`:
+
+| scope | effect |
+| --- | --- |
+| `job_intake` | `POST /jobs` answers 503 with the reason |
+| `verdict_posting` | no verdict is decided or published: accepted jobs wait in the queue, commit-reveal rounds keep their reveals, finalize answers 503, the queue drain and the timeout sweep do nothing |
+| `all` | both |
+
+Reads, disputes, appeals, evidence and webhook deliveries keep working.
+`POST /ops/resume` lifts it; `GET /ops/pause` and `GET /health` show it. When
+the API itself cannot be trusted, `EMERGENCY_PAUSE=all` (or a list of scopes)
+pauses from the environment; such a pause is only lifted by removing the
+variable and restarting.
+
 ## Startup validation on mainnet
 
 With `NETWORK_PROFILE=mainnet` the service checks its environment before any

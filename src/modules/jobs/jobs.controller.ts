@@ -8,6 +8,7 @@ import { QueueQueryDto } from './dto/queue-query.dto';
 import { AssignedJobsQueryDto } from './dto/assigned-query.dto';
 import { JobQueueService } from './job-queue.service';
 import { JobStatus } from './entities/verification-job.entity';
+import { PauseScope, PauseService } from '../ops/pause.service';
 
 @ApiTags('jobs')
 @Controller('jobs')
@@ -16,13 +17,16 @@ export class JobsController {
     private readonly jobsService: JobsService,
     private readonly coordinatorService: CoordinatorService,
     private readonly jobQueueService: JobQueueService,
+    private readonly pauseService: PauseService,
   ) {}
 
   @Post()
   @ApiOperation({ summary: 'Submit a verification job; processed at once unless deferred' })
   async submit(@Body() dto: SubmitJobDto) {
+    this.pauseService.assertNotPaused(PauseScope.JOB_INTAKE);
     const job = await this.jobsService.submit(dto);
-    if (dto.deferred) {
+    // While verdict posting is paused an accepted job waits in the queue.
+    if (dto.deferred || this.pauseService.isPaused(PauseScope.VERDICT_POSTING)) {
       // Left pending: the queue hands it to the coordinator in priority order.
       return { job, verification: null, queued: true };
     }
